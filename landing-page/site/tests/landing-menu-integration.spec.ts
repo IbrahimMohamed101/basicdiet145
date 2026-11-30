@@ -5,7 +5,7 @@ import { menuPreviewItems } from "../lib/menu-preview-items";
 test("home meal teaser uses the exact cashier menu data, not a separate static catalog", async ({ page }) => {
   const featured = homepageFeaturedMenuIds.map(id => menuPreviewItems.find(item => item.id === id));
   expect(featured).toHaveLength(6);
-  expect(featured.every(item => Boolean(item && item.image && item.priceSar > 0))).toBe(true);
+  expect(featured.every(item => Boolean(item && item.image && (item.priceSar ?? 0) > 0))).toBe(true);
   expect(featured.some(item => item?.name.includes("ستيك"))).toBe(false);
 
   await page.goto("/");
