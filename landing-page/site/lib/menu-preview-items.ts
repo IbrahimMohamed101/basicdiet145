@@ -961,35 +961,35 @@ export const menuPreviewItems: MenuPreviewItem[] = [
     "id": "246",
     "name": "سامولي تونة",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 16,
     "image": null
   },
   {
     "id": "247",
     "name": "سامولي بيض اسكرامبل",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 16,
     "image": null
   },
   {
     "id": "248",
     "name": "سامولي بيض مسلوق",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 12,
     "image": null
   },
   {
     "id": "249",
     "name": "سامولي حلومي بيستو",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 16,
     "image": null
   },
   {
     "id": "250",
     "name": "سامولي ديك رومي",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 20,
     "image": null
   },
   {
@@ -1003,28 +1003,28 @@ export const menuPreviewItems: MenuPreviewItem[] = [
     "id": "252",
     "name": "سامولي على كيفك",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 20,
     "image": null
   },
   {
     "id": "253",
     "name": "كرواسون ديك رومي",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 25,
     "image": null
   },
   {
     "id": "254",
     "name": "كرواسون بيض سكرامبل",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 20,
     "image": null
   },
   {
     "id": "255",
     "name": "كرواسون دارك شوكليت وموز",
     "category": "الساندويتشات",
-    "priceSar": null,
+    "priceSar": 20,
     "image": null
   }
 ];
