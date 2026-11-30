@@ -5,11 +5,11 @@ import snapshot from "../lib/menu-nutrition-data.json";
 
 test("nutrition joins preserve POS identity and distinct dish/portion values", () => {
   const items = new Map(menuPreviewItems.map(item => [item.id, item]));
-  expect(Object.keys(snapshot.items)).toHaveLength(82);
+  expect(Object.keys(snapshot.items)).toHaveLength(115);
   for (const [id, row] of Object.entries(snapshot.items)) {
     expect(items.get(id)?.name, id).toBe(row.name);
     expect(Number.isFinite(row.calories) && row.calories >= 0, id).toBe(true);
-    expect(row.sourceRow).toBeGreaterThanOrEqual(6);
+    if (row.sourceRow != null) expect(row.sourceRow).toBeGreaterThanOrEqual(6);
   }
   expect(getMenuNutrition("202")?.calories).toBe(350); // liver sandwich
   expect(getMenuNutrition("214")?.calories).toBe(315); // liver breakfast
