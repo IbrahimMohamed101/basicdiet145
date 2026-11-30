@@ -28,7 +28,7 @@ const menuShowcaseCategories = [
 
 const menuCategories = [
   "الكل", "الوجبات", "السلطات", "الفطور", "الساندويتشات",
-  "الحلويات", "المشروبات", "الزبادي", "الآيس كريم",
+  "الحلويات", "المشروبات", "الزبادي", "الآيس كريم", "الكارب",
 ];
 const categoryOrder = menuCategories.filter((x) => x !== "الكل");
 // Curated visual order: authentic, distinct food photos first — not duplicate gram variants.
@@ -329,7 +329,7 @@ export function MenuExperience() {
                     {family && <p className="menu-product-weights-hint">متاح 100 / 150 / 200 جم · اختار الحجم من التفاصيل</p>}
                     <MenuCalories posId={activeItem.id} />
                     <div className="menu-product-bottom">
-                      <div><small>{family ? "يبدأ من" : "السعر"}</small><strong>{numberFormatter.format(activeItem.priceSar)} <span>ر.س</span></strong></div>
+                      {activeItem.priceSar != null && <div><small>{family ? "يبدأ من" : "السعر"}</small><strong>{numberFormatter.format(activeItem.priceSar)} <span>ر.س</span></strong></div>}
                       <button type="button" onClick={() => setSelectedProduct(activeItem)} aria-label={"تفاصيل " + activeItem.name}>التفاصيل <span aria-hidden="true">←</span></button>
                     </div>
                   </div>
@@ -532,7 +532,7 @@ export function MenuExperience() {
                 <p className="menu-allergen-note">عند وجود حساسية غذائية، تأكد من المكونات ومسببات الحساسية مع المطعم قبل الطلب.</p>
               </div>
               <div className="menu-detail-purchase-row">
-                <div><span>سعر الصنف</span><strong>{numberFormatter.format(selectedProduct.priceSar)} ر.س</strong></div>
+                {selectedProduct.priceSar != null && <div><span>سعر الصنف</span><strong>{numberFormatter.format(selectedProduct.priceSar)} ر.س</strong></div>}
                 <MenuContactButton location="final" intent={"product_" + selectedProduct.id} className="menu-detail-contact">استفسر عن الصنف ←</MenuContactButton>
               </div>
               <a className="menu-detail-app-link" href="#menu-download" onClick={() => setSelectedProduct(null)}>أو حمّل التطبيق واطلب بنفسك ←</a>

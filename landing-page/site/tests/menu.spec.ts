@@ -263,10 +263,10 @@ test("meal-builder shows photos only for supported matched dishes", async ({ pag
 });
 
 
-test("all 108 cashier items retain image metadata without visible photo badges", async ({ page }) => {
+test("all 141 cashier items retain image metadata without visible photo badges", async ({ page }) => {
   const { menuPreviewItems } = await import("../lib/menu-preview-items");
-  expect(menuPreviewItems).toHaveLength(108);
-  expect(menuPreviewItems.filter(item => !item.image)).toHaveLength(0);
+  expect(menuPreviewItems).toHaveLength(141);
+  expect(menuPreviewItems.filter(item => !item.image)).toHaveLength(33); // 33 new items pending real photos render menu-art
   expect(menuPreviewItems.filter(item => item.illustrativeImage === true)).toHaveLength(36);
   expect(menuPreviewItems.filter(item => item.image?.startsWith("/menu-images/pos_"))).toHaveLength(36);
   expect(menuPreviewItems.filter(item => item.image?.startsWith("/api/menu-art"))).toHaveLength(0);
@@ -277,7 +277,8 @@ test("all 108 cashier items retain image metadata without visible photo badges",
   await page.goto("/menu");
   await page.locator(".menu-extra-toggle").click();
   await page.locator("#menu-products").getByRole("button", { name: "المشروبات" }).click();
-  await expect(page.locator(".menu-product-card img")).toHaveCount(12);
+  await expect(page.locator(".menu-product-card img")).toHaveCount(12); // first page of 17 drinks (12 per page)
+  await expect(page.locator("#menu-products")).toContainText("17 صنف");
   await expect(page.locator(".menu-product-card .menu-photo-disclosure")).toHaveCount(0);
   await expect(page.locator(".menu-product-card .menu-image-fallback")).toHaveCount(0);
 });
@@ -595,9 +596,9 @@ test("additional catalogue starts collapsed and removes duplicate sandwich and f
   await extras.locator(".menu-extra-toggle").click();
   await expect(extras.locator(".menu-extra-toggle")).toHaveAttribute("aria-expanded", "true");
   await extras.getByRole("button", { name: "الساندويتشات" }).click();
-  await expect(extras).toContainText("5 صنف");
+  await expect(extras).toContainText("19 صنف");
   for (const removed of ["دجاج فاهيتا", "بيض مسلوق", "برجر لحم", "دجاج مكسيكي"]) {
-    await expect(extras.locator(".menu-product-grid")).not.toContainText(removed);
+    await expect(extras.locator(".menu-product-grid").getByRole("heading", { name: removed, exact: true })).toHaveCount(0);
   }
   await page.locator(".menu-featured-card").filter({ hasText: "الساندويتشات" }).click();
   await expect(page.locator("#restaurant-menu").getByRole("button", { name: "الساندوتشات" })).toHaveAttribute("aria-pressed", "true");

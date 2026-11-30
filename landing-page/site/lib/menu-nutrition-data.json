@@ -663,6 +663,280 @@
       "calories": 410,
       "portionLabel": "للحصة المعروضة",
       "sourceRow": 78
+    },
+    "223": {
+      "name": "رز كركم",
+      "unifiedId": "EST-223",
+      "unifiedName": "رز كركم",
+      "calories": 130,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "224": {
+      "name": "كينوا",
+      "unifiedId": "EST-224",
+      "unifiedName": "كينوا",
+      "calories": 120,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "225": {
+      "name": "مكرونة صوص أحمر",
+      "unifiedId": "EST-225",
+      "unifiedName": "مكرونة صوص أحمر",
+      "calories": 132,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "226": {
+      "name": "رز برياني",
+      "unifiedId": "EST-226",
+      "unifiedName": "رز برياني",
+      "calories": 130,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "227": {
+      "name": "ساور دو حلوم",
+      "unifiedId": "EST-227",
+      "unifiedName": "ساور دو حلوم",
+      "calories": 290,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "228": {
+      "name": "ساور دو تركي",
+      "unifiedId": "EST-228",
+      "unifiedName": "ساور دو تركي",
+      "calories": 245,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "229": {
+      "name": "ساور دو تونة",
+      "unifiedId": "EST-229",
+      "unifiedName": "ساور دو تونة",
+      "calories": 265,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "230": {
+      "name": "ساور دو دجاج مشوي",
+      "unifiedId": "EST-230",
+      "unifiedName": "ساور دو دجاج مشوي",
+      "calories": 300,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "231": {
+      "name": "تشيز كيك مانجو",
+      "unifiedId": "EST-231",
+      "unifiedName": "تشيز كيك مانجو",
+      "calories": 409,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "232": {
+      "name": "مافن تفاح وقرفة (قطعتين)",
+      "unifiedId": "EST-232",
+      "unifiedName": "مافن تفاح وقرفة (قطعتين)",
+      "calories": 300,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "233": {
+      "name": "بان كيك صحي",
+      "unifiedId": "EST-233",
+      "unifiedName": "بان كيك صحي",
+      "calories": 563,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "234": {
+      "name": "بيبسي زيرو",
+      "unifiedId": "EST-234",
+      "unifiedName": "بيبسي زيرو",
+      "calories": 0,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "235": {
+      "name": "كوكا كولا زيرو",
+      "unifiedId": "EST-235",
+      "unifiedName": "كوكا كولا زيرو",
+      "calories": 0,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "236": {
+      "name": "كينزا ليمون زيرو",
+      "unifiedId": "EST-236",
+      "unifiedName": "كينزا ليمون زيرو",
+      "calories": 0,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "237": {
+      "name": "كينزا كولا زيرو",
+      "unifiedId": "EST-237",
+      "unifiedName": "كينزا كولا زيرو",
+      "calories": 0,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "238": {
+      "name": "مياه غازية",
+      "unifiedId": "EST-238",
+      "unifiedName": "مياه غازية",
+      "calories": 0,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "239": {
+      "name": "وجبة دجاج آسيوي",
+      "unifiedId": "EST-239",
+      "unifiedName": "وجبة دجاج آسيوي",
+      "calories": 265,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "240": {
+      "name": "وجبة دجاج بالأعشاب الإيطالية",
+      "unifiedId": "EST-240",
+      "unifiedName": "وجبة دجاج بالأعشاب الإيطالية",
+      "calories": 253,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "241": {
+      "name": "وجبة دجاج حار",
+      "unifiedId": "EST-241",
+      "unifiedName": "وجبة دجاج حار",
+      "calories": 250,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "242": {
+      "name": "وجبة دجاج كاري وجوز الهند",
+      "unifiedId": "EST-242",
+      "unifiedName": "وجبة دجاج كاري وجوز الهند",
+      "calories": 260,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "243": {
+      "name": "وجبة دجاج بالفول السوداني",
+      "unifiedId": "EST-243",
+      "unifiedName": "وجبة دجاج بالفول السوداني",
+      "calories": 287,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "244": {
+      "name": "وجبة دجاج فاهيتا",
+      "unifiedId": "EST-244",
+      "unifiedName": "وجبة دجاج فاهيتا",
+      "calories": 256,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "245": {
+      "name": "وجبة ستيك لحم",
+      "unifiedId": "EST-245",
+      "unifiedName": "وجبة ستيك لحم",
+      "calories": 275,
+      "portionLabel": "للحصة المعروضة",
+      "calorieSource": "hungerstation"
+    },
+    "246": {
+      "name": "سامولي تونة",
+      "unifiedId": "EST-246",
+      "unifiedName": "سامولي تونة",
+      "calories": 290,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "247": {
+      "name": "سامولي بيض اسكرامبل",
+      "unifiedId": "EST-247",
+      "unifiedName": "سامولي بيض اسكرامبل",
+      "calories": 380,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "248": {
+      "name": "سامولي بيض مسلوق",
+      "unifiedId": "EST-248",
+      "unifiedName": "سامولي بيض مسلوق",
+      "calories": 350,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "249": {
+      "name": "سامولي حلومي بيستو",
+      "unifiedId": "EST-249",
+      "unifiedName": "سامولي حلومي بيستو",
+      "calories": 400,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "250": {
+      "name": "سامولي ديك رومي",
+      "unifiedId": "EST-250",
+      "unifiedName": "سامولي ديك رومي",
+      "calories": 300,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "251": {
+      "name": "سامولي لحمة بصوص المشروم",
+      "unifiedId": "EST-251",
+      "unifiedName": "سامولي لحمة بصوص المشروم",
+      "calories": 380,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "252": {
+      "name": "سامولي على كيفك",
+      "unifiedId": "EST-252",
+      "unifiedName": "سامولي على كيفك",
+      "calories": 300,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "253": {
+      "name": "كرواسون ديك رومي",
+      "unifiedId": "EST-253",
+      "unifiedName": "كرواسون ديك رومي",
+      "calories": 380,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "254": {
+      "name": "كرواسون بيض سكرامبل",
+      "unifiedId": "EST-254",
+      "unifiedName": "كرواسون بيض سكرامبل",
+      "calories": 420,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
+    },
+    "255": {
+      "name": "كرواسون دارك شوكليت وموز",
+      "unifiedId": "EST-255",
+      "unifiedName": "كرواسون دارك شوكليت وموز",
+      "calories": 450,
+      "portionLabel": "للحصة المعروضة",
+      "estimate": true,
+      "calorieSource": "estimate"
     }
   }
 }

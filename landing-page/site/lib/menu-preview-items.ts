@@ -2,7 +2,7 @@
  * Original matching photos are not yet visually approved.
  * illustrativeImage=true explicitly marks an illustrative or representative visual, NOT a confirmed POS dish photo.
  */
-export type MenuPreviewItem = { id: string; name: string; category: string; priceSar: number; image: string | null; illustrativeImage?: boolean };
+export type MenuPreviewItem = { id: string; name: string; category: string; priceSar: number | null; image: string | null; illustrativeImage?: boolean };
 export const menuPreviewItems: MenuPreviewItem[] = [
   {
     "id": "2",
@@ -795,5 +795,236 @@ export const menuPreviewItems: MenuPreviewItem[] = [
     "priceSar": 35,
     "image": "/menu-images/pos_198.webp",
     "illustrativeImage": true
+  },
+  {
+    "id": "223",
+    "name": "رز كركم",
+    "category": "الكارب",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "224",
+    "name": "كينوا",
+    "category": "الكارب",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "225",
+    "name": "مكرونة صوص أحمر",
+    "category": "الكارب",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "226",
+    "name": "رز برياني",
+    "category": "الكارب",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "227",
+    "name": "ساور دو حلوم",
+    "category": "الساندويتشات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "228",
+    "name": "ساور دو تركي",
+    "category": "الساندويتشات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "229",
+    "name": "ساور دو تونة",
+    "category": "الساندويتشات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "230",
+    "name": "ساور دو دجاج مشوي",
+    "category": "الساندويتشات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "231",
+    "name": "تشيز كيك مانجو",
+    "category": "الحلويات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "232",
+    "name": "مافن تفاح وقرفة (قطعتين)",
+    "category": "الحلويات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "233",
+    "name": "بان كيك صحي",
+    "category": "الحلويات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "234",
+    "name": "بيبسي زيرو",
+    "category": "المشروبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "235",
+    "name": "كوكا كولا زيرو",
+    "category": "المشروبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "236",
+    "name": "كينزا ليمون زيرو",
+    "category": "المشروبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "237",
+    "name": "كينزا كولا زيرو",
+    "category": "المشروبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "238",
+    "name": "مياه غازية",
+    "category": "المشروبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "239",
+    "name": "وجبة دجاج آسيوي",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "240",
+    "name": "وجبة دجاج بالأعشاب الإيطالية",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "241",
+    "name": "وجبة دجاج حار",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "242",
+    "name": "وجبة دجاج كاري وجوز الهند",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "243",
+    "name": "وجبة دجاج بالفول السوداني",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "244",
+    "name": "وجبة دجاج فاهيتا",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "245",
+    "name": "وجبة ستيك لحم",
+    "category": "الوجبات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "246",
+    "name": "سامولي تونة",
+    "category": "الساندويتشات",
+    "priceSar": 16,
+    "image": null
+  },
+  {
+    "id": "247",
+    "name": "سامولي بيض اسكرامبل",
+    "category": "الساندويتشات",
+    "priceSar": 16,
+    "image": null
+  },
+  {
+    "id": "248",
+    "name": "سامولي بيض مسلوق",
+    "category": "الساندويتشات",
+    "priceSar": 12,
+    "image": null
+  },
+  {
+    "id": "249",
+    "name": "سامولي حلومي بيستو",
+    "category": "الساندويتشات",
+    "priceSar": 16,
+    "image": null
+  },
+  {
+    "id": "250",
+    "name": "سامولي ديك رومي",
+    "category": "الساندويتشات",
+    "priceSar": 20,
+    "image": null
+  },
+  {
+    "id": "251",
+    "name": "سامولي لحمة بصوص المشروم",
+    "category": "الساندويتشات",
+    "priceSar": null,
+    "image": null
+  },
+  {
+    "id": "252",
+    "name": "سامولي على كيفك",
+    "category": "الساندويتشات",
+    "priceSar": 20,
+    "image": null
+  },
+  {
+    "id": "253",
+    "name": "كرواسون ديك رومي",
+    "category": "الساندويتشات",
+    "priceSar": 25,
+    "image": null
+  },
+  {
+    "id": "254",
+    "name": "كرواسون بيض سكرامبل",
+    "category": "الساندويتشات",
+    "priceSar": 20,
+    "image": null
+  },
+  {
+    "id": "255",
+    "name": "كرواسون دارك شوكليت وموز",
+    "category": "الساندويتشات",
+    "priceSar": 20,
+    "image": null
   }
 ];

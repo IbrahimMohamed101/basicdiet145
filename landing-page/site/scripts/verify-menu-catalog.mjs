@@ -15,7 +15,7 @@ const verifiedIds = [...verifiedText.matchAll(/"(\d+)":\s*\{\s*description:/g)].
 const editorialSource = editorialText.slice(editorialText.indexOf("= ") + 2).trim().replace(/;$/, "");
 const editorial = JSON.parse(editorialSource);
 const fail = message => { throw new Error("Basic Diet menu QA: " + message); };
-if (posIds.length !== 108 || new Set(posIds).size !== 108) fail("Expected 108 distinct POS IDs");
+if (posIds.length !== 141 || new Set(posIds).size !== 141) fail("Expected 141 distinct POS IDs");
 if (photos.length !== 36 || new Set(photos).size !== 36) fail("Expected 36 named photo mappings");
 for (const id of photos) {
   if (!posIds.includes(id)) fail("Image has invalid POS ID " + id);

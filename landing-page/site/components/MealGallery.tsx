@@ -50,7 +50,7 @@ export function MealGallery() {
               <figcaption>
                 <small>{meal.category}</small>
                 <span>{meal.name}</span>
-                <strong className="meal-card-price">{currency.format(meal.priceSar)} ر.س</strong>
+                {meal.priceSar != null && <strong className="meal-card-price">{currency.format(meal.priceSar)} ر.س</strong>}
                 <MenuCalories posId={meal.id} />
               </figcaption>
             </figure>
