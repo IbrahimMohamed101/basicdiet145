@@ -9,7 +9,7 @@ test("nutrition joins preserve POS identity and distinct dish/portion values", (
   for (const [id, row] of Object.entries(snapshot.items)) {
     expect(items.get(id)?.name, id).toBe(row.name);
     expect(Number.isFinite(row.calories) && row.calories >= 0, id).toBe(true);
-    if (row.sourceRow != null) expect(row.sourceRow).toBeGreaterThanOrEqual(6);
+    if ("sourceRow" in row && row.sourceRow != null) expect(row.sourceRow).toBeGreaterThanOrEqual(6);
   }
   expect(getMenuNutrition("202")?.calories).toBe(350); // liver sandwich
   expect(getMenuNutrition("214")?.calories).toBe(315); // liver breakfast
