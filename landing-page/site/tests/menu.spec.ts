@@ -277,7 +277,8 @@ test("all 141 cashier items retain image metadata without visible photo badges",
   await page.goto("/menu");
   await page.locator(".menu-extra-toggle").click();
   await page.locator("#menu-products").getByRole("button", { name: "المشروبات" }).click();
-  await expect(page.locator(".menu-product-card img")).toHaveCount(17);
+  await expect(page.locator(".menu-product-card img")).toHaveCount(12); // first page of 17 drinks (12 per page)
+  await expect(page.locator("#menu-products")).toContainText("17 صنف");
   await expect(page.locator(".menu-product-card .menu-photo-disclosure")).toHaveCount(0);
   await expect(page.locator(".menu-product-card .menu-image-fallback")).toHaveCount(0);
 });
