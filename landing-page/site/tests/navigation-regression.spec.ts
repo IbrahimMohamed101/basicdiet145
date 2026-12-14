@@ -113,7 +113,7 @@ for (const width of [390, 1024, 1440]) {
 
   test(`keyboard order keeps consent before header and allows dismissal at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(() => localStorage.removeItem("basicdiet_meta_pixel_consent_v1"));
+    await page.addInitScript(() => localStorage.removeItem("basicdiet_ads_tracking_consent_v2"));
     await isolateInstagram(page);
     await page.goto("/", { waitUntil: "load" });
 
@@ -137,7 +137,7 @@ for (const width of [390, 1024, 1440]) {
     await expect(decline).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(consent).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => localStorage.getItem("basicdiet_meta_pixel_consent_v1"))).toBe("declined");
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("basicdiet_ads_tracking_consent_v2"))).toBe("declined");
   });
 
   test(`navbar anchors and aria-current agree at ${width}px`, async ({ page }) => {

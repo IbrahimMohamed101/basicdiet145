@@ -1,5 +1,17 @@
 # Marketing OS Changelog
 
+## 2026-12-14 — TikTok Pixel on basicdietksa.com
+
+Implemented (landing-page/site, branch `landing-page-research`):
+- TikTok Pixel `DCFVF3RC77UD5MKEMS40` ("Basic Diet Web - basicdietksa.com", ad account مؤسسة بيسك دايت_adv), created in TikTok Events Manager as browser-only Pixel.
+- Loads only after consent, through the same banner as Meta Pixel. Consent key moved to `basicdiet_ads_tracking_consent_v2`; old "declined" is respected, old Meta-only "accepted" is asked again.
+- Events: `page` on every route, `ViewContent` on /menu and /jeddah/subscription-prices, `SubmitForm` on successful lead, `Contact` on tel: clicks, `Download` on App Store / Google Play clicks. No name or phone is sent.
+- Privacy page updated to name TikTok.
+
+Verified: `tsc --noEmit`, Playwright `meta-pixel.spec.ts` (5/5) and consent tests in `navigation-regression.spec.ts` (3/3).
+
+Not done yet: TikTok Events API (server-side) — needs an access token from Events Manager stored as a Railway variable, never in the repo.
+
 ## 2026-10-07 — v2
 
 Completed the first external data-gathering pass for content readiness.
