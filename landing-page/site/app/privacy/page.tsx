@@ -43,14 +43,17 @@ export default function LandingPrivacyPage() {
           <section>
             <h2 className="mb-2 text-xl font-bold">قياس أداء الإعلانات وملفات الارتباط</h2>
             <p>
-              بعد موافقتك الاختيارية، يستخدم الموقع Meta Pixel لقياس زيارات الصفحات،
+              بعد موافقتك الاختيارية، يستخدم الموقع Meta Pixel وTikTok Pixel لقياس زيارات الصفحات،
               وطلبات التواصل الناجحة، والضغط على روابط تحميل التطبيق والاتصال، وتحسين أداء الإعلانات.
-              قد تصل إلى Meta بيانات تقنية مثل عنوان IP ومعلومات الجهاز ومعرفات ملفات الارتباط والصفحات التي زرتها.
+              قد تصل إلى Meta وTikTok بيانات تقنية مثل عنوان IP ومعلومات الجهاز ومعرفات ملفات الارتباط والصفحات التي زرتها.
               لا نرسل اسمك أو رقم جوالك ضمن معلمات أحداث Pixel.
               ويمكنك رفض التتبع أو سحب موافقتك في أي وقت دون أن يؤثر ذلك على استخدام الموقع أو إرسال طلب الاشتراك.
               للتفاصيل عن معالجة Meta للبيانات راجع{" "}
               <a className="font-bold underline" href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener noreferrer" style={{ color: "#108055" }}>
                 سياسة خصوصية Meta
+              </a>{" "}و{" "}
+              <a className="font-bold underline" href="https://www.tiktok.com/legal/page/global/privacy-policy/en" target="_blank" rel="noopener noreferrer" style={{ color: "#108055" }}>
+                سياسة خصوصية TikTok
               </a>.
             </p>
             <div className="mt-3"><MetaPixelSettingsButton /></div>

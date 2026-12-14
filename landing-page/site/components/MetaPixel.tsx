@@ -3,9 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
+import { initTikTokPixel } from "@/lib/tiktok-pixel";
 
 const PIXEL_ID = "2169098140651936";
-const CONSENT_KEY = "basicdiet_meta_pixel_consent_v1";
+// v2 covers Meta + TikTok. A v1 "declined" is carried over; a v1 "accepted" (Meta only)
+// is asked again because the consent scope grew.
+export const CONSENT_KEY = "basicdiet_ads_tracking_consent_v2";
+const LEGACY_CONSENT_KEY = "basicdiet_meta_pixel_consent_v1";
 const SETTINGS_EVENT = "basicdiet:meta_pixel_settings";
 
 type Consent = "loading" | "unset" | "accepted" | "declined";
@@ -67,7 +71,8 @@ export function MetaPixel() {
   useEffect(() => {
     try {
       const stored = localStorage.getItem(CONSENT_KEY);
-      setConsent(stored === "accepted" || stored === "declined" ? stored : "unset");
+      const legacyDeclined = localStorage.getItem(LEGACY_CONSENT_KEY) === "declined";
+      setConsent(stored === "accepted" || stored === "declined" ? stored : legacyDeclined ? "declined" : "unset");
     } catch {
       setConsent("unset");
     }
@@ -79,13 +84,15 @@ export function MetaPixel() {
   useEffect(() => {
     if (consent !== "accepted" || !pathname) return;
     initPixel();
+    initTikTokPixel();
     if (lastTrackedPath.current === pathname) return;
     lastTrackedPath.current = pathname;
     window.fbq?.("track", "PageView");
-    if (pathname === "/menu") {
-      window.fbq?.("track", "ViewContent", { content_name: "menu" });
-    } else if (pathname === "/jeddah/subscription-prices") {
-      window.fbq?.("track", "ViewContent", { content_name: "plans" });
+    window.ttq?.page();
+    const viewed = pathname === "/menu" ? "menu" : pathname === "/jeddah/subscription-prices" ? "plans" : null;
+    if (viewed) {
+      window.fbq?.("track", "ViewContent", { content_name: viewed });
+      window.ttq?.track("ViewContent", { contents: [{ content_id: viewed, content_name: viewed }], content_type: "product" });
     }
   }, [consent, pathname]);
 
@@ -94,9 +101,9 @@ export function MetaPixel() {
 
     const onLeadSuccess = (event: Event) => {
       const details = (event as CustomEvent<{ offer?: boolean }>).detail;
-      window.fbq?.("track", "Lead", {
-        content_name: details?.offer ? "discount_15_signup" : "subscription_contact",
-      });
+      const contentName = details?.offer ? "discount_15_signup" : "subscription_contact";
+      window.fbq?.("track", "Lead", { content_name: contentName });
+      window.ttq?.track("SubmitForm", { contents: [{ content_id: contentName, content_name: contentName }] });
     };
 
     // A single delegated listener covers store and phone links on all pages,
@@ -107,10 +114,13 @@ export function MetaPixel() {
       if (!link) return;
       if (link.protocol === "tel:") {
         window.fbq?.("track", "Contact");
+        window.ttq?.track("Contact");
       } else if (link.hostname === "apps.apple.com") {
         window.fbq?.("trackCustom", "AppStoreClick", { store: "ios" });
+        window.ttq?.track("Download", { contents: [{ content_id: "ios_app", content_name: "ios" }] });
       } else if (link.hostname === "play.google.com") {
         window.fbq?.("trackCustom", "AppStoreClick", { store: "android" });
+        window.ttq?.track("Download", { contents: [{ content_id: "android_app", content_name: "android" }] });
       }
     };
 
@@ -130,6 +140,7 @@ export function MetaPixel() {
     setConsent(value);
     if (value === "declined" && wasAccepted) {
       window.fbq?.("consent", "revoke");
+      window.ttq?.revokeConsent();
       // Unload the existing Pixel script to prevent further events.
       window.location.reload();
     }
@@ -148,7 +159,7 @@ export function MetaPixel() {
       }}
     >
       <p style={{ fontSize: 14, lineHeight: 1.8, marginBottom: 12 }}>
-        نستخدم Meta Pixel بعد موافقتك لقياس نتائج الإعلانات وزيارات الموقع.
+        نستخدم Meta Pixel وTikTok Pixel بعد موافقتك لقياس نتائج الإعلانات وزيارات الموقع.
         يمكنك الرفض دون التأثير على الخدمة.{" "}
         <Link href="/privacy" style={{ textDecoration: "underline" }}>تفاصيل الخصوصية</Link>
       </p>
