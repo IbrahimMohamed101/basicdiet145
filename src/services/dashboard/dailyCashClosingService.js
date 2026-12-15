@@ -11,6 +11,17 @@ const { getBusinessDayBounds } = require("../pos/businessDaySetting");
 const { expectedTotals } = require("../pos/expectedTotals");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../pos/posClosingSetting");
 
+// Add-on purchases on an existing subscription are cash collected at the
+// counter, so they belong to the closing even though they are not a new or
+// renewed subscription (activation counts below still use activation only).
+const SUBSCRIPTION_COLLECTION_PAYMENT_TYPES = ["subscription_activation", "subscription_renewal", "subscription_addon_purchase"];
+
+function paymentTypeLabelAr(type) {
+  if (type === "subscription_activation") return "تفعيل اشتراك";
+  if (type === "subscription_addon_purchase") return "شراء اشتراك إضافة";
+  return "تجديد اشتراك";
+}
+
 function safeHalala(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
@@ -62,7 +73,7 @@ function buildPaidSubscriptionSummary(payments = [], subscriptions = [], users =
       method,
       paymentStatus,
       paymentType: type,
-      paymentTypeLabelAr: type === "subscription_activation" ? "تفعيل اشتراك" : "تجديد اشتراك",
+      paymentTypeLabelAr: paymentTypeLabelAr(type),
       sourceChannel: String(p.source || "").startsWith("dashboard_") ? "dashboard" : p.provider === "moyasar" ? "app" : "unknown",
       reference: String(p.providerPaymentId || p.providerInvoiceId || p._id),
       paidAt: p.paidAt || p.createdAt,
@@ -94,7 +105,7 @@ function buildPaidSubscriptionSummary(payments = [], subscriptions = [], users =
 async function subscriptionPaymentsForDate(date) {
   const period = await getBusinessDayBounds(date);
   const payments = await Payment.find({
-    type: { $in: ["subscription_activation", "subscription_renewal"] },
+    type: { $in: SUBSCRIPTION_COLLECTION_PAYMENT_TYPES },
     status: { $in: ["paid", "refunded"] },
     $or: [
       { paidAt: { $gte: period.start, $lt: period.end } },
@@ -128,7 +139,7 @@ async function subscriptionPaymentsForDate(date) {
     ...otherPayments.map(p => [String(p._id), String(p.type)]),
   ]);
   const subscriptionRefunds = refunds.filter(r =>
-    ["subscription_activation", "subscription_renewal"].includes(refundPaymentTypes.get(String(r.paymentId)))
+    SUBSCRIPTION_COLLECTION_PAYMENT_TYPES.includes(refundPaymentTypes.get(String(r.paymentId)))
   );
   const refundAmountHalala = subscriptionRefunds.reduce((sum, r) => sum + safeHalala(r.amountHalala), 0);
   const summary = buildPaidSubscriptionSummary(payments, subscriptions, users, {

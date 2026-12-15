@@ -12,6 +12,7 @@ const fulfillmentListController = require("../controllers/dashboard/subscription
 const auditController = require("../controllers/dashboard/subscriptionAuditController");
 const subscriptionPaymentController = require("../controllers/dashboard/subscriptionPaymentRecordingController");
 const subscriptionInvoiceController = require("../controllers/dashboard/subscriptionInvoiceController");
+const addonPurchaseController = require("../controllers/dashboard/subscriptionAddonPurchaseController");
 const financialControlController = require("../controllers/dashboardSubscriptionFinancialControlController");
 const subscriptionTrackingController = require("../controllers/subscriptionTrackingController");
 const adminController = require("../controllers/adminController");
@@ -41,6 +42,13 @@ const manualDeductionWriteAccess = dashboardRoleMiddleware([
 const quickDayDeductionWriteAccess = dashboardRoleMiddleware([
   "admin",
   "cashier",
+]);
+// Selling an add-on subscription collects money at the counter: same staff as
+// subscription creation, without kitchen.
+const addonPurchaseAccess = dashboardRoleMiddleware([
+  "admin",
+  "cashier",
+  "restaurant",
 ]);
 const superadminFinancialControlAccess = dashboardRoleMiddleware(["superadmin"]);
 
@@ -161,6 +169,20 @@ router.post(
   dashboardAuthMiddleware,
   manualDeductionWriteAccess,
   asyncHandler(controller.manualDeduction)
+);
+
+router.get(
+  "/:subscriptionId/addon-purchases/options",
+  dashboardAuthMiddleware,
+  addonPurchaseAccess,
+  asyncHandler(addonPurchaseController.getOptions)
+);
+
+router.post(
+  "/:subscriptionId/addon-purchases",
+  dashboardAuthMiddleware,
+  addonPurchaseAccess,
+  asyncHandler(addonPurchaseController.purchase)
 );
 
 router.get(

@@ -26,6 +26,7 @@ const PaymentSchema = new mongoose.Schema(
         "custom_salad_order",
         "custom_meal_day",
         "custom_meal_order",
+        "subscription_addon_purchase",
       ],
       required: true,
     },

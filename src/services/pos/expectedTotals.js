@@ -145,7 +145,7 @@ async function expectedTotals(businessDate) {
     ? await PosInvoice.find({ _id: { $in: extraIds } }).select("_id channel tender").lean()
     : [];
   const payments = await Payment.find({
-    type: { $in: ["subscription_activation", "subscription_renewal"] },
+    type: { $in: ["subscription_activation", "subscription_renewal", "subscription_addon_purchase"] },
     status: "paid",
     source: { $in: ["dashboard_subscription_cash", "dashboard_subscription_visa", "dashboard_cashier"] },
     paidAt: { $gte: start, $lt: end },

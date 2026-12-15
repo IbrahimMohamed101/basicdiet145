@@ -11,7 +11,7 @@ const { calculateVatBreakdownFromInclusiveTotal, VAT_PERCENTAGE } = require("../
 const dateUtils = require("../../utils/date");
 const accountingDailyReportService = require("./accountingDailyReportService");
 
-const PAYMENT_TYPES = ["subscription_activation", "subscription_renewal"];
+const PAYMENT_TYPES = ["subscription_activation", "subscription_renewal", "subscription_addon_purchase"];
 const PAYMENT_AUDIT_ACTIONS = [
   "subscription_cash_payment_collected",
   "subscription_visa_payment_recorded",
@@ -70,6 +70,7 @@ const AR_LABELS = Object.freeze({
   paymentType: {
     subscription_activation: "تفعيل اشتراك",
     subscription_renewal: "تجديد اشتراك",
+    subscription_addon_purchase: "شراء اشتراك إضافة",
     unknown: "دفعة اشتراك",
   },
   recordingMode: {
