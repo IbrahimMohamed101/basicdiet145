@@ -331,6 +331,11 @@ const SubscriptionSchema = new mongoose.Schema(
     addonSubscriptions: { type: [AddonSubscriptionEntitlementSchema], default: [] },
     addonBalance: { type: [AddonBalanceSchema], default: [] },
     addonSelections: { type: [AddonSelectionSchema], default: [] },
+    // Backend-only idempotency ledger for dashboard add-on purchases on an
+    // existing subscription. A key is pushed in the same atomic update that
+    // grows the add-on balance, so a retried purchase can never be applied
+    // twice even without multi-document transactions.
+    appliedAddonPurchaseKeys: { type: [String], default: undefined, select: false },
 
     selectedGrams: { type: Number },
     selectedMealsPerDay: { type: Number },

@@ -13,7 +13,7 @@ const originalBuildDailySubscriptionPaymentReport =
 const originalBuildMonthlySubscriptionPaymentReport =
   originalService.buildMonthlySubscriptionPaymentReport.bind(originalService);
 
-const PAYMENT_TYPES = ["subscription_activation", "subscription_renewal"];
+const PAYMENT_TYPES = ["subscription_activation", "subscription_renewal", "subscription_addon_purchase"];
 
 function safeString(value, fallback = "") {
   const normalized = value === undefined || value === null ? "" : String(value).trim();
@@ -283,7 +283,7 @@ async function loadOrphanPaymentItems({ periods, fulfillmentMethod }) {
         ? safeString(plan.name.ar || plan.name.en)
         : safeString(snapshot.planNameAr),
       paymentType: safeString(payment.type, "subscription_activation"),
-      paymentTypeLabelAr: payment.type === "subscription_renewal" ? "تجديد اشتراك" : "تفعيل اشتراك",
+      paymentTypeLabelAr: payment.type === "subscription_renewal" ? "تجديد اشتراك" : payment.type === "subscription_addon_purchase" ? "شراء اشتراك إضافة" : "تفعيل اشتراك",
       paymentMethod,
       paymentMethodLabelAr: paymentMethodLabelAr(paymentMethod),
       provider: safeString(payment.provider, "unknown").toLowerCase(),
