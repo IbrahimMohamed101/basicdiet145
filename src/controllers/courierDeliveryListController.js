@@ -17,7 +17,10 @@ async function listDeliveries(req, res) {
   }
 
   try {
-    const result = await listCourierDeliveryQueue({ date: req.query.date });
+    const result = await listCourierDeliveryQueue({
+      date: req.query.date,
+      role: req.dashboardUserRole || req.userRole,
+    });
     const pagination = resolveOptionalPagination(req.query, 500, 100);
 
     if (!pagination) {

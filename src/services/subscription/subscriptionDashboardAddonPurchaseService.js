@@ -88,6 +88,10 @@ function i18nName(value) {
 
 function defaultRuntime() {
   return {
+    async buildMenuProductsSnapshot(productIds) {
+      const { buildMenuProductsSnapshot } = require("./subscriptionOwnedAddonSnapshotService");
+      return buildMenuProductsSnapshot(productIds);
+    },
     async findSubscription(subscriptionId) {
       if (!mongoose.Types.ObjectId.isValid(String(subscriptionId))) return null;
       return Subscription.findById(subscriptionId).select("+appliedAddonPurchaseKeys").lean();
@@ -519,11 +523,28 @@ function hashRequest(subscriptionId, request) {
   })).digest("hex");
 }
 
+function planMenuProductIds(plan) {
+  return (Array.isArray(plan && plan.menuProductIds) ? plan.menuProductIds : [])
+    .map(idOf)
+    .filter((value) => mongoose.Types.ObjectId.isValid(value));
+}
+
+async function loadPlanProductsSnapshot(runtime, plan) {
+  const productIds = planMenuProductIds(plan);
+  if (!productIds.length || typeof runtime.buildMenuProductsSnapshot !== "function") return [];
+  try {
+    const rows = await runtime.buildMenuProductsSnapshot(productIds);
+    return Array.isArray(rows) ? rows : [];
+  } catch (_err) {
+    return [];
+  }
+}
+
 function operationKeyFor(subscriptionId, idempotencyKey) {
   return `dashboard-addon-purchase:${subscriptionId}:${idempotencyKey}`;
 }
 
-function buildNewEntitlement({ plan, line, basePlanId }) {
+function buildNewEntitlement({ plan, line, basePlanId, menuProductsSnapshot = [] }) {
   const addonPlanId = plan._id;
   const allowanceCategory = resolveAllowanceCategory(plan) || "addon";
   const name = i18nName(plan.name);
@@ -548,7 +569,11 @@ function buildNewEntitlement({ plan, line, basePlanId }) {
     unitPlanPriceHalala: line.unitPriceHalala,
     totalHalala: line.totalHalala,
     currency: SYSTEM_CURRENCY,
-    menuProductIds: [],
+    // Same product binding as app checkout: the plan's menu products, so the
+    // kitchen and delivery board can name the portion and the daily policy
+    // can resolve a concrete product.
+    menuProductIds: planMenuProductIds(plan),
+    menuProductsSnapshot: Array.isArray(menuProductsSnapshot) ? menuProductsSnapshot : [],
     menuCategoryKeys: Array.isArray(plan.menuCategoryKeys) ? plan.menuCategoryKeys.map(String) : [],
     priceSource: "dashboard_addon_purchase",
     sourceRequestShape: { channel: "dashboard_addon_purchase", days: line.days },
@@ -583,6 +608,16 @@ async function applyPurchaseToSubscription({ runtime, subscription, plan, line, 
       const entitlementIdentityPath = entitlement.addonPlanId
         ? `addonSubscriptions.${entitlementIndex}.addonPlanId`
         : `addonSubscriptions.${entitlementIndex}.addonId`;
+      // Entitlements created before products were bound (empty menuProductIds)
+      // get the plan's products on top-up, so the kitchen can name the portion.
+      const productSet = {};
+      const ownsNoProducts = !(Array.isArray(entitlement.menuProductIds) && entitlement.menuProductIds.length);
+      const planProductIds = ownsNoProducts ? planMenuProductIds(plan) : [];
+      if (planProductIds.length) {
+        productSet[`addonSubscriptions.${entitlementIndex}.menuProductIds`] = planProductIds;
+        productSet[`addonSubscriptions.${entitlementIndex}.menuProductsSnapshot`] =
+          await loadPlanProductsSnapshot(runtime, plan);
+      }
       const updated = await runtime.updateSubscription(
         {
           _id: subscriptionId,
@@ -592,6 +627,7 @@ async function applyPurchaseToSubscription({ runtime, subscription, plan, line, 
           [entitlementIdentityPath]: addonPlanObjectId,
         },
         {
+          ...(planProductIds.length ? { $set: productSet } : {}),
           $inc: {
             "addonBalance.$[bucket].includedTotalQty": line.units,
             "addonBalance.$[bucket].purchasedQty": line.units,
@@ -611,7 +647,12 @@ async function applyPurchaseToSubscription({ runtime, subscription, plan, line, 
       throw createError("ADDON_BALANCE_UNRESOLVED", "The add-on balance for this plan needs review", 409);
     }
 
-    const newEntitlement = buildNewEntitlement({ plan, line, basePlanId: fresh.planId });
+    const newEntitlement = buildNewEntitlement({
+      plan,
+      line,
+      basePlanId: fresh.planId,
+      menuProductsSnapshot: await loadPlanProductsSnapshot(runtime, plan),
+    });
     const [bucketRow] = buildAddonBalanceRowsFromEntitlements([newEntitlement], { daysCount: line.days });
     if (!bucketRow) throw createError("INVALID_ADDON_PLAN", "Add-on plan cannot be credited", 422);
     const bucketId = new mongoose.Types.ObjectId();

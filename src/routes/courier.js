@@ -5,6 +5,7 @@ const deliveryFulfillmentController = require("../controllers/courierDeliveryFul
 const orderController = require("../controllers/orderCourierController");
 const { dashboardAuthMiddleware, dashboardRoleMiddleware } = require("../middleware/dashboardAuth");
 const asyncHandler = require("../middleware/asyncHandler");
+const { deductAddon } = require("../controllers/dashboard/deliveryAddonDeductionController");
 
 const router = Router();
 
@@ -53,6 +54,13 @@ router.get(
   courierReadAccess,
   restaurantCourierReadOnlyResponse,
   asyncHandler(deliveryListController.listDeliveries)
+);
+// Staff deduction of today's add-on portion (snacks, juice, ...) from the
+// subscription add-on balance. Branch operators (restaurant/cashier) may deduct.
+router.post(
+  "/subscription-days/:dayId/addons/deduct",
+  dashboardRoleMiddleware(["admin", "courier", "kitchen", "restaurant", "cashier"]),
+  asyncHandler(deductAddon)
 );
 router.put("/deliveries/:id/arriving-soon", courierMutationAccess, asyncHandler(controller.markArrivingSoon));
 /**

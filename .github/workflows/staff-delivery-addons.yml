@@ -9,6 +9,12 @@ on:
       - "src/services/dashboard/kitchenOperationsContractService.js"
       - "src/models/SubscriptionDailyAddonOperation.js"
       - "src/routes/dashboardOps.js"
+      - "src/routes/courier.js"
+      - "src/services/dashboard/deliveryAddonDeductionService.js"
+      - "src/controllers/dashboard/deliveryAddonDeductionController.js"
+      - "src/services/courierDeliveryQueueService.js"
+      - "src/services/subscription/subscriptionDashboardAddonPurchaseService.js"
+      - "tests/deliveryAddonDeduction.integration.test.js"
       - "tests/deliveryStaffAddonPreparation.integration.test.js"
       - "tests/kitchenOperationsV2Contract.test.js"
       - ".github/workflows/staff-delivery-addons.yml"
@@ -33,6 +39,10 @@ jobs:
         env:
           NODE_ENV: test
         run: node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/deliveryStaffAddonPreparation.integration.test.js
+      - name: Delivery board add-on deduction (no double charge)
+        env:
+          NODE_ENV: test
+        run: node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/deliveryAddonDeduction.integration.test.js
       - name: Canonical kitchen operations contract
         env:
           NODE_ENV: test
