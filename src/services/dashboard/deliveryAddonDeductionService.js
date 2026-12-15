@@ -215,9 +215,22 @@ async function deductDeliveryAddon({
     .filter((selection) => String(selection.addonSettlementState || "") === "reserved")
     .filter((selection) => id(selection.dailyAllocationKey));
 
-  const remainingToday = Math.max(0, before.quantityPerDay - before.todayConsumedQty);
+  // Re-count on the fresh day: a concurrent click may already have consumed
+  // today's portion between our first read and now.
+  const consumedNow = countState(bucketSelections(reservedDay, bucketKey), "consumed");
+  const remainingToday = Math.max(0, before.quantityPerDay - consumedNow);
   const toConsume = reserved.slice(0, remainingToday);
   if (!toConsume.length) {
+    if (consumedNow >= before.quantityPerDay || consumedNow > before.todayConsumedQty) {
+      const latestSubscription = await Subscription.findById(subscription._id).lean();
+      return {
+        deducted: false,
+        alreadyDeducted: true,
+        deductedQty: 0,
+        plan: buildPlanRows(latestSubscription, reservedDay, { today, role })
+          .find((row) => row.balanceBucketId === bucketKey) || null,
+      };
+    }
     throw serviceError("NO_ADDON_BALANCE", BLOCK_REASON_AR.NO_ADDON_BALANCE);
   }
 
