@@ -78,6 +78,10 @@ function applyUpdate(doc, update, { arrayFilters = [] } = {}) {
       : [rows[Number(selector)]];
     for (const target of targets) target[field] = Number(target[field] || 0) + amount;
   }
+  for (const [path, value] of Object.entries(update.$set || {})) {
+    const [arrayName, index, field] = path.split(".");
+    doc[arrayName][Number(index)][field] = clone(value);
+  }
   for (const [path, value] of Object.entries(update.$push || {})) {
     if (!Array.isArray(doc[path])) doc[path] = [];
     doc[path].push(clone(value));
@@ -453,4 +457,52 @@ test("purchase: refuses a second plan of the same allowance category", async () 
     { code: "CATEGORY_ALREADY_OWNED" }
   );
   assert.equal(state.payments.length, 0);
+});
+
+test("purchase: binds the plan's menu products so kitchen and delivery can name the portion", async () => {
+  const productA = oid(900);
+  const productB = oid(901);
+  const productPlans = plans.map((row) => ({ ...row, menuProductIds: [productA, productB] }));
+  const snapshotCalls = [];
+  const fresh = createFakeRuntime({ subscription: baseSubscription(), plans: productPlans, prices, basePlans });
+  fresh.runtime.buildMenuProductsSnapshot = async (ids) => {
+    snapshotCalls.push(ids.map(String));
+    return ids.map((value) => ({ id: value, nameI18n: { ar: "منتج", en: "Product" } }));
+  };
+  await purchaseDashboardAddonSubscription({
+    subscriptionId: SUB_ID, body: purchaseBody(), idempotencyKey: "key-products", runtime: fresh.runtime,
+  });
+  const entitlement = fresh.state.subscription.addonSubscriptions[0];
+  assert.deepEqual(entitlement.menuProductIds.map(String), [String(productA), String(productB)]);
+  assert.equal(entitlement.menuProductsSnapshot.length, 2);
+  assert.equal(snapshotCalls.length, 1);
+
+  // An entitlement sold before products were bound gets them on top-up.
+  const owned = createFakeRuntime({
+    subscription: baseSubscription(juiceOwned({ remainingQty: 5 })),
+    plans: productPlans,
+    prices,
+    basePlans,
+  });
+  owned.state.subscription.addonSubscriptions[0].menuProductIds = [];
+  owned.runtime.buildMenuProductsSnapshot = async (ids) => ids.map((value) => ({ id: value }));
+  await purchaseDashboardAddonSubscription({
+    subscriptionId: SUB_ID,
+    body: purchaseBody({ addonPlanId: String(JUICE), quantityPerDay: undefined, payment: { method: "cash", collectedAmountHalala: 10000 } }),
+    idempotencyKey: "key-backfill",
+    runtime: owned.runtime,
+  });
+  const toppedUp = owned.state.subscription.addonSubscriptions[0];
+  assert.deepEqual(toppedUp.menuProductIds.map(String), [String(productA), String(productB)]);
+  assert.equal(toppedUp.menuProductsSnapshot.length, 2);
+  assert.equal(owned.state.subscription.addonBalance[0].remainingQty, 12);
+
+  // Snapshot failures never block a paid purchase.
+  const failing = createFakeRuntime({ subscription: baseSubscription(), plans: productPlans, prices, basePlans });
+  failing.runtime.buildMenuProductsSnapshot = async () => { throw new Error("catalog down"); };
+  await purchaseDashboardAddonSubscription({
+    subscriptionId: SUB_ID, body: purchaseBody(), idempotencyKey: "key-snapshot-fail", runtime: failing.runtime,
+  });
+  assert.equal(failing.state.subscription.addonSubscriptions[0].menuProductsSnapshot.length, 0);
+  assert.equal(failing.state.subscription.addonSubscriptions[0].menuProductIds.length, 2);
 });

@@ -10,6 +10,7 @@ const { mapSubscriptionDelivery, mapOneTimeOrderDelivery } = require("../mappers
 const { resolveEffectiveFulfillmentMode } = require("./subscription/subscriptionFulfillmentPolicyService");
 const { shouldBlockOneTimeOrderDelivery } = require("../utils/oneTimeOrderDeliveryGate");
 const { normalizeDeliveryStatus } = require("./deliveryWorkflowService");
+const { buildDeliveryAddonSummaries } = require("./dashboard/deliveryAddonDeductionService");
 
 const BUSINESS_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -224,8 +225,9 @@ function makeQueueRowReadOnly(row) {
   };
 }
 
-async function listCourierDeliveryQueue({ date } = {}) {
+async function listCourierDeliveryQueue({ date, role = "" } = {}) {
   const businessDate = resolveBusinessDate(date);
+  const today = getTodayKSADate();
 
   const rawDays = await SubscriptionDay.find({ date: businessDate }).lean();
   const subscriptionIds = [...new Set(rawDays.map((day) => String(day.subscriptionId || "")).filter(Boolean))];
@@ -280,7 +282,10 @@ async function listCourierDeliveryQueue({ date } = {}) {
       subscription,
       deliveryByDayId.get(String(day._id))
     );
-    return mapSubscriptionDelivery(snapshot, user);
+    return {
+      ...mapSubscriptionDelivery(snapshot, user),
+      deliveryAddons: buildDeliveryAddonSummaries(subscription, day, { today, role }),
+    };
   });
 
   const mappedOrders = orders.map((order) => {
@@ -302,7 +307,7 @@ async function listCourierDeliveryQueue({ date } = {}) {
     return dateB - dateA;
   });
 
-  const items = businessDate === getTodayKSADate()
+  const items = businessDate === today
     ? sortedItems
     : sortedItems.map(makeQueueRowReadOnly);
 
