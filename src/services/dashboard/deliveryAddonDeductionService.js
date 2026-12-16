@@ -81,6 +81,21 @@ function bucketSelections(day, bucketId) {
     .filter((selection) => ["subscription", "wallet"].includes(String(selection.source || "")));
 }
 
+// A stacked day can be deductible: the container-level add-on wallet is a plain
+// counter on the subscription and the staff deduction is a single guarded
+// update. Only days whose add-on portions are already owned by the stacking
+// extra ledger (P3) stay out of reach, because that ledger consumes the same
+// units through its own transactional path. Premium-only P3 state does not
+// block an add-on deduction: it is a different ledger and different documents.
+function hasStackingExtraAddonSelections(day) {
+  const state = day && day.stackingExtraSelectionState;
+  if (!state || typeof state !== "object" || Array.isArray(state)) return false;
+  const entries = Array.isArray(state.entries) ? state.entries : [];
+  return entries.some((entry) => (
+    String(entry && entry.kind || "").trim().toLowerCase() === "addon"
+  ));
+}
+
 function countState(selections, state) {
   return selections
     .filter((selection) => String(selection.addonSettlementState || "") === state)
@@ -95,7 +110,7 @@ function resolveDayGate({ subscription, day, today }) {
   if (resolveEffectiveFulfillmentMode({ subscription, day, date: day.date }) !== "delivery") {
     return "NOT_DELIVERY";
   }
-  if (day.stackingExtraSelectionState) return "STACKING_EXTRA_MANAGED_SEPARATELY";
+  if (hasStackingExtraAddonSelections(day)) return "STACKING_EXTRA_MANAGED_SEPARATELY";
   if (!DEDUCTIBLE_DAY_STATUSES.has(String(day.status || "open"))) return "DAY_NOT_DEDUCTIBLE";
   return null;
 }
