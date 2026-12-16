@@ -17,6 +17,7 @@ on:
       - "src/middleware/dashboardSubscriptionStackingWriteGuard.js"
       - "tests/deliveryAddonDeduction.integration.test.js"
       - "tests/dashboardStackedExtrasGuard.test.js"
+      - "tests/containerAddonWallet.integration.test.js"
       - "tests/deliveryStaffAddonPreparation.integration.test.js"
       - "tests/kitchenOperationsV2Contract.test.js"
       - ".github/workflows/staff-delivery-addons.yml"
@@ -53,6 +54,10 @@ jobs:
         env:
           NODE_ENV: test
         run: node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/dashboardSubscriptionAddonPurchase.test.js
+      - name: Container add-on wallet end to end (purchase, capacity, deduct)
+        env:
+          NODE_ENV: test
+        run: node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/containerAddonWallet.integration.test.js
       - name: Canonical kitchen operations contract
         env:
           NODE_ENV: test

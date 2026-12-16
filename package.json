@@ -75,6 +75,7 @@
     "test:dashboard-subscription-addon-plan-availability": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionAddonPlanAvailabilityPolicy.test.js",
     "test:dashboard-addon-purchase": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/dashboardSubscriptionAddonPurchase.test.js",
     "test:dashboard-stacked-extras-guard": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/dashboardStackedExtrasGuard.test.js",
+    "test:container-addon-wallet": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/containerAddonWallet.integration.test.js",
     "test:dashboard-accounting": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/dashboardAccountingDailyReport.test.js",
     "test:one-time-menu": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/oneTimeMenuCatalog.test.js",
     "test:weight-pricing": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/weightStepPricingContract.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/testWeightPricingBackfill.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/weightPricingAuthorityContract.test.js",
