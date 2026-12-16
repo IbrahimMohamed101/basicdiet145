@@ -46,6 +46,7 @@ const UPCOMING_DAY_SYNC_STATUSES = ["open", "locked"];
 const BLOCK_MESSAGES_AR = Object.freeze({
   SUBSCRIPTION_NOT_ACTIVE: "يجب أن يكون الاشتراك نشطًا لإضافة اشتراك إضافة.",
   SUBSCRIPTION_VALIDITY_ENDED: "انتهت صلاحية الاشتراك، لا يمكن إضافة اشتراك إضافة.",
+  // Kept so older dashboard builds still receive Arabic copy for this code.
   STACKED_SUBSCRIPTION_NOT_SUPPORTED: "الاشتراكات المجمعة غير مدعومة في إضافة الاشتراكات حاليًا.",
 });
 
@@ -193,13 +194,18 @@ function countInclusiveDays(fromDate, toDate) {
   return Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
 }
 
-function resolvePurchaseBlockedReason({ subscription, businessDate, isStacked }) {
+// Combined (container) subscriptions are supported. The add-on wallet lives on
+// the container itself, so a purchase credits the same guarded addonBalance
+// array the daily add-on policy already consumes. The add-on follows the whole
+// container: its units are usable on any remaining day from the purchase date,
+// bounded by the container's own validity window. Nothing here touches the
+// entitlement batches or the extra-entitlement ledger of the container.
+function resolvePurchaseBlockedReason({ subscription, businessDate }) {
   if (!subscription || clean(subscription.status) !== "active") return "SUBSCRIPTION_NOT_ACTIVE";
   const validityEnd = resolveValidityEndDateString(subscription);
   if (!validityEnd || dateUtils.compareKSADateStrings(businessDate, validityEnd) > 0) {
     return "SUBSCRIPTION_VALIDITY_ENDED";
   }
-  if (isStacked) return "STACKED_SUBSCRIPTION_NOT_SUPPORTED";
   return null;
 }
 
@@ -340,7 +346,7 @@ async function loadPurchaseContext(subscriptionId, runtime) {
   }));
   const validityEndDate = resolveValidityEndDateString(subscription);
   const daysLeft = countInclusiveDays(businessDate, validityEndDate);
-  const blockedReason = resolvePurchaseBlockedReason({ subscription, businessDate, isStacked });
+  const blockedReason = resolvePurchaseBlockedReason({ subscription, businessDate });
 
   const plans = (await runtime.loadAddonPlans()).filter(isPurchasablePlan);
   const prices = await runtime.loadAddonPlanPrices(plans.map((plan) => plan._id));
@@ -431,6 +437,7 @@ async function getDashboardAddonPurchaseOptions({ subscriptionId, runtime: runti
     businessDate: context.businessDate,
     validityEndDate: context.validityEndDate,
     daysLeft: context.daysLeft,
+    isStacked: Boolean(context.isStacked),
     canPurchase: !context.blockedReason,
     blockedReason: context.blockedReason,
     blockedReasonAr: context.blockedReason ? BLOCK_MESSAGES_AR[context.blockedReason] : null,
