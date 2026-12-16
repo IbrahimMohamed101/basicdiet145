@@ -46,6 +46,7 @@ const UPCOMING_DAY_SYNC_STATUSES = ["open", "locked"];
 const BLOCK_MESSAGES_AR = Object.freeze({
   SUBSCRIPTION_NOT_ACTIVE: "يجب أن يكون الاشتراك نشطًا لإضافة اشتراك إضافة.",
   SUBSCRIPTION_VALIDITY_ENDED: "انتهت صلاحية الاشتراك، لا يمكن إضافة اشتراك إضافة.",
+  // Kept so older dashboard builds still receive Arabic copy for this code.
   STACKED_SUBSCRIPTION_NOT_SUPPORTED: "الاشتراكات المجمعة غير مدعومة في إضافة الاشتراكات حاليًا.",
 });
 
@@ -193,13 +194,18 @@ function countInclusiveDays(fromDate, toDate) {
   return Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
 }
 
-function resolvePurchaseBlockedReason({ subscription, businessDate, isStacked }) {
+// Combined (container) subscriptions are supported. The add-on wallet lives on
+// the container itself, so a purchase credits the same guarded addonBalance
+// array the daily add-on policy already consumes. The add-on follows the whole
+// container: its units are usable on any remaining day from the purchase date,
+// bounded by the container's own validity window. Nothing here touches the
+// entitlement batches or the extra-entitlement ledger of the container.
+function resolvePurchaseBlockedReason({ subscription, businessDate }) {
   if (!subscription || clean(subscription.status) !== "active") return "SUBSCRIPTION_NOT_ACTIVE";
   const validityEnd = resolveValidityEndDateString(subscription);
   if (!validityEnd || dateUtils.compareKSADateStrings(businessDate, validityEnd) > 0) {
     return "SUBSCRIPTION_VALIDITY_ENDED";
   }
-  if (isStacked) return "STACKED_SUBSCRIPTION_NOT_SUPPORTED";
   return null;
 }
 
@@ -340,7 +346,7 @@ async function loadPurchaseContext(subscriptionId, runtime) {
   }));
   const validityEndDate = resolveValidityEndDateString(subscription);
   const daysLeft = countInclusiveDays(businessDate, validityEndDate);
-  const blockedReason = resolvePurchaseBlockedReason({ subscription, businessDate, isStacked });
+  const blockedReason = resolvePurchaseBlockedReason({ subscription, businessDate });
 
   const plans = (await runtime.loadAddonPlans()).filter(isPurchasablePlan);
   const prices = await runtime.loadAddonPlanPrices(plans.map((plan) => plan._id));
@@ -431,6 +437,7 @@ async function getDashboardAddonPurchaseOptions({ subscriptionId, runtime: runti
     businessDate: context.businessDate,
     validityEndDate: context.validityEndDate,
     daysLeft: context.daysLeft,
+    isStacked: Boolean(context.isStacked),
     canPurchase: !context.blockedReason,
     blockedReason: context.blockedReason,
     blockedReasonAr: context.blockedReason ? BLOCK_MESSAGES_AR[context.blockedReason] : null,
@@ -697,7 +704,7 @@ async function applyPurchaseToSubscription({ runtime, subscription, plan, line, 
   throw createError("ADDON_PURCHASE_CONFLICT", "The subscription changed while applying the purchase; retry", 409);
 }
 
-async function finalizePurchase({ runtime, payment, subscription, line, plan, actorId, businessDate }) {
+async function finalizePurchase({ runtime, payment, subscription, line, plan, actorId, businessDate, isStacked = false }) {
   await runtime.markPaymentApplied(payment._id);
   await runtime.writeAudit({
     entityType: "subscription",
@@ -717,6 +724,11 @@ async function finalizePurchase({ runtime, payment, subscription, line, plan, ac
       method: line.method,
     },
   });
+  // Container (stacked) days: the stacking planner rewrites day.addonSelections
+  // on every edit of an open day, which would drop a reservation made here while
+  // the bucket keeps it reserved (a leaked unit). So no upcoming-day reservation
+  // for containers; staff deduct from the delivery board once the day is locked.
+  if (isStacked) return;
   try {
     await runtime.syncUpcomingDays({ subscriptionId: subscription._id, businessDate });
   } catch (err) {
@@ -776,7 +788,7 @@ async function purchaseDashboardAddonSubscription({
       current = applied.subscription;
     }
     if (!existingPayment.applied) {
-      await finalizePurchase({ runtime, payment: existingPayment, subscription: current, line: resumeLine, plan: resumePlan, actorId, businessDate: context.businessDate });
+      await finalizePurchase({ runtime, payment: existingPayment, subscription: current, line: resumeLine, plan: resumePlan, actorId, businessDate: context.businessDate, isStacked: Boolean(context.isStacked) });
     }
     return buildPurchaseResult({ payment: existingPayment, subscription: current, plan: resumePlan, line: resumeLine, idempotent: true });
   }
@@ -874,7 +886,7 @@ async function purchaseDashboardAddonSubscription({
   }
 
   const applied = await applyPurchaseToSubscription({ runtime, subscription, plan, line, purchaseKey });
-  await finalizePurchase({ runtime, payment, subscription: applied.subscription, line, plan, actorId, businessDate: context.businessDate });
+  await finalizePurchase({ runtime, payment, subscription: applied.subscription, line, plan, actorId, businessDate: context.businessDate, isStacked: Boolean(context.isStacked) });
   return buildPurchaseResult({ payment, subscription: applied.subscription, plan, line, idempotent: applied.alreadyApplied });
 }
 

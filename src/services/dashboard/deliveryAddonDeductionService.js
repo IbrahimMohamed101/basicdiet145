@@ -39,6 +39,7 @@ const BLOCK_REASON_AR = Object.freeze({
   ALREADY_DEDUCTED_TODAY: "تم خصم حصة اليوم",
   NO_ADDON_BALANCE: "رصيد الإضافة انتهى",
   ROLE_NOT_ALLOWED: "صلاحيتك لا تسمح بالخصم",
+  CONTAINER_DAY_NOT_LOCKED: "اشتراك مجمع: الخصم متاح بعد قفل طلب اليوم",
 });
 
 function id(value) {
@@ -81,13 +82,28 @@ function bucketSelections(day, bucketId) {
     .filter((selection) => ["subscription", "wallet"].includes(String(selection.source || "")));
 }
 
+// A stacked day can be deductible: the container-level add-on wallet is a plain
+// counter on the subscription and the staff deduction is a single guarded
+// update. Only days whose add-on portions are already owned by the stacking
+// extra ledger (P3) stay out of reach, because that ledger consumes the same
+// units through its own transactional path. Premium-only P3 state does not
+// block an add-on deduction: it is a different ledger and different documents.
+function hasStackingExtraAddonSelections(day) {
+  const state = day && day.stackingExtraSelectionState;
+  if (!state || typeof state !== "object" || Array.isArray(state)) return false;
+  const entries = Array.isArray(state.entries) ? state.entries : [];
+  return entries.some((entry) => (
+    String(entry && entry.kind || "").trim().toLowerCase() === "addon"
+  ));
+}
+
 function countState(selections, state) {
   return selections
     .filter((selection) => String(selection.addonSettlementState || "") === state)
     .reduce((sum, selection) => sum + Math.max(1, int(selection.qty || selection.quantity || 1)), 0);
 }
 
-function resolveDayGate({ subscription, day, today }) {
+function resolveDayGate({ subscription, day, today, stacked = false }) {
   if (!day || day.date !== today) return "NOT_TODAY";
   if (!subscription || !explainSubscriptionCurrentState(subscription, today).eligible) {
     return "SUBSCRIPTION_NOT_CURRENT";
@@ -95,16 +111,20 @@ function resolveDayGate({ subscription, day, today }) {
   if (resolveEffectiveFulfillmentMode({ subscription, day, date: day.date }) !== "delivery") {
     return "NOT_DELIVERY";
   }
-  if (day.stackingExtraSelectionState) return "STACKING_EXTRA_MANAGED_SEPARATELY";
+  if (hasStackingExtraAddonSelections(day)) return "STACKING_EXTRA_MANAGED_SEPARATELY";
   if (!DEDUCTIBLE_DAY_STATUSES.has(String(day.status || "open"))) return "DAY_NOT_DEDUCTIBLE";
+  // Container days can still be edited by the customer while open, and the
+  // stacking planner rewrites day.addonSelections on every edit. A reservation
+  // made on an open container day could be dropped while the bucket keeps it.
+  if (stacked && String(day.status || "open") === "open") return "CONTAINER_DAY_NOT_LOCKED";
   return null;
 }
 
-function buildPlanRows(subscription, day, { today = getTodayKSADate(), role = "" } = {}) {
+function buildPlanRows(subscription, day, { today = getTodayKSADate(), role = "", stacked = false } = {}) {
   const entitlements = Array.isArray(subscription && subscription.addonSubscriptions)
     ? subscription.addonSubscriptions.filter(Boolean)
     : [];
-  const dayGate = resolveDayGate({ subscription, day, today });
+  const dayGate = resolveDayGate({ subscription, day, today, stacked });
   const roleAllowed = canRoleDeduct(role);
 
   return entitlements.map((entitlement) => {
@@ -179,6 +199,17 @@ async function markSelectionConsumed({ dayId, selection, actorId, role }) {
   );
 }
 
+async function isContainerSubscription(subscription) {
+  if (!subscription) return false;
+  const {
+    isPersistedStackingSelectionEnabled,
+  } = require("../subscription/subscriptionStackingSelectionEligibilityService");
+  return Boolean(await isPersistedStackingSelectionEnabled({
+    userId: subscription.userId,
+    subscriptionId: subscription._id,
+  }));
+}
+
 async function deductDeliveryAddon({
   dayId,
   balanceBucketId,
@@ -196,11 +227,12 @@ async function deductDeliveryAddon({
   const day = await SubscriptionDay.findById(dayId).lean();
   if (!day) throw serviceError("DAY_NOT_FOUND", "Subscription day not found", 404);
   const subscription = await Subscription.findById(day.subscriptionId).lean();
-  const gate = resolveDayGate({ subscription, day, today });
+  const stacked = await isContainerSubscription(subscription);
+  const gate = resolveDayGate({ subscription, day, today, stacked });
   if (gate) throw serviceError(gate, BLOCK_REASON_AR[gate] || "Add-on cannot be deducted");
 
   const bucketKey = id(balanceBucketId);
-  const before = buildPlanRows(subscription, day, { today, role })
+  const before = buildPlanRows(subscription, day, { today, role, stacked })
     .find((row) => row.balanceBucketId === bucketKey);
   if (!before) throw serviceError("ADDON_BALANCE_MISSING", BLOCK_REASON_AR.ADDON_BALANCE_MISSING, 404);
   if (before.todayConsumedQty >= before.quantityPerDay) {
@@ -227,7 +259,7 @@ async function deductDeliveryAddon({
         deducted: false,
         alreadyDeducted: true,
         deductedQty: 0,
-        plan: buildPlanRows(latestSubscription, reservedDay, { today, role })
+        plan: buildPlanRows(latestSubscription, reservedDay, { today, role, stacked })
           .find((row) => row.balanceBucketId === bucketKey) || null,
       };
     }
@@ -256,7 +288,7 @@ async function deductDeliveryAddon({
     deducted: consumedCount > 0,
     alreadyDeducted: consumedCount === 0,
     deductedQty: consumedCount,
-    plan: buildPlanRows(latestSubscription, latestDay, { today, role })
+    plan: buildPlanRows(latestSubscription, latestDay, { today, role, stacked })
       .find((row) => row.balanceBucketId === bucketKey) || null,
   };
 }
@@ -268,4 +300,5 @@ module.exports = {
   buildDeliveryAddonSummaries,
   canRoleDeduct,
   deductDeliveryAddon,
+  isContainerSubscription,
 };

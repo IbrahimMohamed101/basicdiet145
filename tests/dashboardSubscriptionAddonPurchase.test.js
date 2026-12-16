@@ -289,11 +289,10 @@ test("options: lists matrix durations with server-side quotes and capacity rules
   assert.equal(juice.durations[0].quotes[0].allowed, true);
 });
 
-test("options: blocked for inactive, expired and stacked subscriptions", async () => {
+test("options: blocked for inactive and expired subscriptions", async () => {
   for (const [subscription, extra, code] of [
     [baseSubscription({ status: "canceled" }), {}, "SUBSCRIPTION_NOT_ACTIVE"],
     [baseSubscription({ validityEndDate: new Date("2026-12-01T00:00:00+03:00") }), {}, "SUBSCRIPTION_VALIDITY_ENDED"],
-    [baseSubscription(), { stacked: true }, "STACKED_SUBSCRIPTION_NOT_SUPPORTED"],
   ]) {
     const { runtime } = createFakeRuntime({ subscription, plans, prices, basePlans, ...extra });
     const data = await getDashboardAddonPurchaseOptions({ subscriptionId: SUB_ID, runtime });
@@ -301,6 +300,57 @@ test("options: blocked for inactive, expired and stacked subscriptions", async (
     assert.equal(data.blockedReason, code);
     assert.ok(data.blockedReasonAr);
   }
+});
+
+test("options: a combined (container) subscription can buy add-ons", async () => {
+  const { runtime } = createFakeRuntime({ subscription: baseSubscription(), plans, prices, basePlans, stacked: true });
+  const data = await getDashboardAddonPurchaseOptions({ subscriptionId: SUB_ID, runtime });
+  assert.equal(data.canPurchase, true);
+  assert.equal(data.blockedReason, null);
+  assert.equal(data.isStacked, true, "the read model still reports the container for the UI");
+  assert.ok(data.addonPlans.length > 0);
+});
+
+test("purchase: a container purchase credits the container add-on wallet and charges once", async () => {
+  const { runtime, state } = createFakeRuntime({ subscription: baseSubscription(), plans, prices, basePlans, stacked: true });
+  const result = await purchaseDashboardAddonSubscription({
+    subscriptionId: SUB_ID, body: purchaseBody(), idempotencyKey: "container-key-1", actorId: ACTOR, runtime,
+  });
+
+  assert.equal(result.unitsAdded, 7);
+  assert.equal(result.amountHalala, 9000);
+  assert.equal(result.balance.remainingQty, 7);
+  assert.equal(state.payments.length, 1);
+  assert.equal(state.payments[0].status, "paid");
+
+  const sub = state.subscription;
+  assert.equal(sub.addonSubscriptions.length, 1);
+  assert.equal(sub.addonBalance.length, 1);
+  assert.equal(sub.addonBalance[0].remainingQty, 7);
+  assert.ok(same(sub.addonBalance[0].addonPlanId, SALAD));
+  assert.equal(state.syncCalls.length, 0, "container days get no upcoming-day reservation");
+
+  // The same idempotency key never charges the container twice.
+  const replay = await purchaseDashboardAddonSubscription({
+    subscriptionId: SUB_ID, body: purchaseBody(), idempotencyKey: "container-key-1", actorId: ACTOR, runtime,
+  });
+  assert.equal(replay.idempotent, true);
+  assert.equal(state.payments.length, 1);
+  assert.equal(state.subscription.addonBalance[0].remainingQty, 7);
+});
+
+test("purchase: a container cannot exceed the remaining days it can consume", async () => {
+  const { runtime } = createFakeRuntime({ subscription: baseSubscription(), plans, prices, basePlans, stacked: true });
+  await assert.rejects(
+    () => purchaseDashboardAddonSubscription({
+      subscriptionId: SUB_ID,
+      body: purchaseBody({ days: 30, quantityPerDay: 2, payment: { method: "cash", collectedAmountHalala: 27000 } }),
+      idempotencyKey: "container-key-2",
+      actorId: ACTOR,
+      runtime,
+    }),
+    (err) => err && (err.code === "EXCEEDS_REMAINING_DAYS" || err.code === "DURATION_NOT_AVAILABLE")
+  );
 });
 
 test("purchase: new add-on plan creates one entitlement, one bucket and one paid payment", async () => {

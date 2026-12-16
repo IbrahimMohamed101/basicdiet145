@@ -149,19 +149,53 @@ async function run() {
     const delivered = await fixture({ status: "fulfilled" });
     await expectRejection(() => deductDeliveryAddon(args(delivered)), "DAY_NOT_DEDUCTIBLE");
 
-    // Container (stacked) days are managed by their own ledger.
+    // Container (stacked) days: the add-on wallet lives on the container itself,
+    // so staff can deduct there too. Premium-only extra selections belong to a
+    // different ledger and do not block an add-on deduction.
     const stacked = await fixture();
     await SubscriptionDay.updateOne(
       { _id: stacked.day._id },
-      { $set: { stackingExtraSelectionState: { version: "subscription_stacking.extra_selection.v1", lifecycleStatus: "reserved", entries: [] } } }
+      {
+        $set: {
+          stackingExtraSelectionState: {
+            version: "subscription_stacking.extra_selection.v1",
+            lifecycleStatus: "reserved",
+            entries: [{ kind: "premium", identityKey: "premium:large_salad" }],
+          },
+        },
+      }
     );
-    await expectRejection(() => deductDeliveryAddon(args(stacked)), "STACKING_EXTRA_MANAGED_SEPARATELY");
-    assert.deepEqual(await balance(stacked.sub._id, stacked.bucketId), [7, 0, 0]);
+    const stackedSummary = await summaryFor(stacked);
+    assert.equal(stackedSummary.canDeduct, true, "container day with premium-only extra state stays deductible");
+    const stackedDeduct = await deductDeliveryAddon(args(stacked));
+    assert.equal(stackedDeduct.deducted, true);
+    assert.deepEqual(await balance(stacked.sub._id, stacked.bucketId), [6, 0, 1]);
+    const stackedReplay = await deductDeliveryAddon(args(stacked));
+    assert.equal(stackedReplay.alreadyDeducted, true);
+    assert.deepEqual(await balance(stacked.sub._id, stacked.bucketId), [6, 0, 1], "replay on a container must not double deduct");
+
+    // A day whose add-on portion is already owned by the stacking extra ledger
+    // stays out of reach of the legacy wallet deduction.
+    const stackedAddon = await fixture();
+    await SubscriptionDay.updateOne(
+      { _id: stackedAddon.day._id },
+      {
+        $set: {
+          stackingExtraSelectionState: {
+            version: "subscription_stacking.extra_selection.v1",
+            lifecycleStatus: "reserved",
+            entries: [{ kind: "addon", identityKey: "addon:juice" }],
+          },
+        },
+      }
+    );
+    await expectRejection(() => deductDeliveryAddon(args(stackedAddon)), "STACKING_EXTRA_MANAGED_SEPARATELY");
+    assert.deepEqual(await balance(stackedAddon.sub._id, stackedAddon.bucketId), [7, 0, 0]);
 
     // Role guard inside the service.
     await expectRejection(() => deductDeliveryAddon(args(normal, "unknown")), "FORBIDDEN");
 
-    console.log("PASS: delivery add-on deduction (roles, idempotency, no double charge, gates)");
+    console.log("PASS: delivery add-on deduction (roles, idempotency, no double charge, gates, containers)");
   } finally {
     await mongoose.disconnect();
     await mongod.stop();
