@@ -328,6 +328,7 @@ test("purchase: a container purchase credits the container add-on wallet and cha
   assert.equal(sub.addonBalance.length, 1);
   assert.equal(sub.addonBalance[0].remainingQty, 7);
   assert.ok(same(sub.addonBalance[0].addonPlanId, SALAD));
+  assert.equal(state.syncCalls.length, 0, "container days get no upcoming-day reservation");
 
   // The same idempotency key never charges the container twice.
   const replay = await purchaseDashboardAddonSubscription({

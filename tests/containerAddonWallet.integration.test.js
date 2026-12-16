@@ -6,6 +6,15 @@
 // MongoDB (memory server) with the real models and the real daily add-on policy.
 
 process.env.NODE_ENV = "test";
+// Production runs with the whole stacking rollout on; test the same way.
+for (const flag of [
+  "SUBSCRIPTION_STACKING_SHADOW_ENABLED",
+  "SUBSCRIPTION_STACKING_READ_ENABLED",
+  "SUBSCRIPTION_STACKING_WRITE_ENABLED",
+  "SUBSCRIPTION_STACKING_ALLOW_ALL_USERS",
+  "SUBSCRIPTION_STACKING_EXTRA_ACTIVATION_ENABLED",
+  "SUBSCRIPTION_STACKING_EXTRA_SELECTION_ENABLED",
+]) process.env[flag] = "true";
 
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
@@ -48,7 +57,7 @@ function toDate(dateString) {
 
 // The container: one Subscription holding a persisted purchase batch (that is
 // what makes it a combined subscription) and no add-on wallet yet.
-async function containerFixture({ daysLeft = 30 } = {}) {
+async function containerFixture({ daysLeft = 30, dayStatus = "locked" } = {}) {
   const userId = oid();
   const basePlanId = oid();
   const validityEnd = addDaysISO(today, daysLeft - 1);
@@ -90,7 +99,7 @@ async function containerFixture({ daysLeft = 30 } = {}) {
   const day = await SubscriptionDay.create({
     subscriptionId: subscription._id,
     date: today,
-    status: "locked",
+    status: dayStatus,
     plannerState: "confirmed",
     planningState: "confirmed",
     plannerVersion: "v1",
@@ -179,7 +188,7 @@ async function run() {
       runtime,
     });
     assert.equal(options.canPurchase, true);
-    assert.equal(options.isStacked, false, "stacking flags are off in this test environment");
+    assert.equal(options.isStacked, true, "with the production stacking rollout this is a container");
     const planOption = options.addonPlans.find((row) => id(row.addonPlanId) === id(addonPlan._id));
     assert.ok(planOption, "the add-on plan must be offered on the container");
     const duration = planOption.durations.find((row) => row.days === 30);
@@ -205,13 +214,11 @@ async function run() {
     const afterPurchase = await wallet(container.subscription._id);
     assert.equal(afterPurchase.subscription.addonSubscriptions.length, 1);
     assert.equal(afterPurchase.bucket.purchasedQty, 30);
-    // The purchase syncs upcoming days, so today's portion may already be
-    // reserved. What matters is that the whole 30 landed on the container.
-    assert.equal(
-      afterPurchase.counters[0] + afterPurchase.counters[1],
-      30,
-      "purchase credits the container wallet"
-    );
+    // Containers get no upcoming-day reservation (the stacking planner would
+    // drop it on the next edit while the bucket keeps it): the full 30 stay free.
+    assert.deepEqual(afterPurchase.counters, [30, 0, 0], "no reservation on container days at purchase");
+    const dayAfterPurchase = await SubscriptionDay.findById(container.day._id).lean();
+    assert.equal((dayAfterPurchase.addonSelections || []).length, 0, "purchase writes nothing on container days");
     const paid = await Payment.find({ subscriptionId: container.subscription._id, type: "subscription_addon_purchase" }).lean();
     assert.equal(paid.length, 1);
     assert.equal(paid[0].status, "paid");
@@ -243,6 +250,7 @@ async function run() {
     const afterDeduct = await wallet(container.subscription._id);
     const [remaining, reserved, consumed] = afterDeduct.counters;
     assert.equal(consumed, 1, "one portion consumed");
+    assert.deepEqual(afterDeduct.counters, [29, 0, 1]);
     assert.equal(remaining + reserved + consumed, 30, "the wallet stays conserved");
 
     // 4) A replay never deducts twice.
@@ -293,6 +301,40 @@ async function run() {
     );
     const untouched = await wallet(shortContainer.subscription._id);
     assert.equal(untouched.subscription.addonBalance.length, 0, "a refused purchase writes nothing");
+
+    // 7) An open container day (still editable by the customer) is not deductible.
+    const openContainer = await containerFixture({ daysLeft: 30, dayStatus: "open" });
+    await purchaseDashboardAddonSubscription({
+      subscriptionId: openContainer.subscription._id,
+      body: {
+        addonPlanId: id(addonPlan._id),
+        days: 30,
+        quantityPerDay: 1,
+        payment: { method: "cash", collectedAmountHalala: 27000 },
+      },
+      idempotencyKey: "container-wallet-open",
+      actorId: oid(),
+      runtime,
+    });
+    const openWallet = await wallet(openContainer.subscription._id);
+    assert.deepEqual(openWallet.counters, [30, 0, 0]);
+    const [openSub, openDay] = await Promise.all([
+      Subscription.findById(openContainer.subscription._id).lean(),
+      SubscriptionDay.findById(openContainer.day._id).lean(),
+    ]);
+    const openSummary = buildDeliveryAddonSummaries(openSub, openDay, { today, role: "cashier", stacked: true })[0];
+    assert.equal(openSummary.canDeduct, false);
+    assert.equal(openSummary.blockReason, "CONTAINER_DAY_NOT_LOCKED");
+    await assert.rejects(
+      () => deductDeliveryAddon({
+        dayId: id(openContainer.day._id),
+        balanceBucketId: id(openWallet.bucket._id),
+        role: "cashier",
+        today,
+      }),
+      (err) => err && err.code === "CONTAINER_DAY_NOT_LOCKED"
+    );
+    assert.deepEqual((await wallet(openContainer.subscription._id)).counters, [30, 0, 0]);
 
     console.log("PASS: container add-on wallet (purchase, capacity, deduct, replay, no double charge)");
   } finally {

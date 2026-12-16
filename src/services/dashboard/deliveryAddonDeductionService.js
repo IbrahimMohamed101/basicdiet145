@@ -39,6 +39,7 @@ const BLOCK_REASON_AR = Object.freeze({
   ALREADY_DEDUCTED_TODAY: "تم خصم حصة اليوم",
   NO_ADDON_BALANCE: "رصيد الإضافة انتهى",
   ROLE_NOT_ALLOWED: "صلاحيتك لا تسمح بالخصم",
+  CONTAINER_DAY_NOT_LOCKED: "اشتراك مجمع: الخصم متاح بعد قفل طلب اليوم",
 });
 
 function id(value) {
@@ -102,7 +103,7 @@ function countState(selections, state) {
     .reduce((sum, selection) => sum + Math.max(1, int(selection.qty || selection.quantity || 1)), 0);
 }
 
-function resolveDayGate({ subscription, day, today }) {
+function resolveDayGate({ subscription, day, today, stacked = false }) {
   if (!day || day.date !== today) return "NOT_TODAY";
   if (!subscription || !explainSubscriptionCurrentState(subscription, today).eligible) {
     return "SUBSCRIPTION_NOT_CURRENT";
@@ -112,14 +113,18 @@ function resolveDayGate({ subscription, day, today }) {
   }
   if (hasStackingExtraAddonSelections(day)) return "STACKING_EXTRA_MANAGED_SEPARATELY";
   if (!DEDUCTIBLE_DAY_STATUSES.has(String(day.status || "open"))) return "DAY_NOT_DEDUCTIBLE";
+  // Container days can still be edited by the customer while open, and the
+  // stacking planner rewrites day.addonSelections on every edit. A reservation
+  // made on an open container day could be dropped while the bucket keeps it.
+  if (stacked && String(day.status || "open") === "open") return "CONTAINER_DAY_NOT_LOCKED";
   return null;
 }
 
-function buildPlanRows(subscription, day, { today = getTodayKSADate(), role = "" } = {}) {
+function buildPlanRows(subscription, day, { today = getTodayKSADate(), role = "", stacked = false } = {}) {
   const entitlements = Array.isArray(subscription && subscription.addonSubscriptions)
     ? subscription.addonSubscriptions.filter(Boolean)
     : [];
-  const dayGate = resolveDayGate({ subscription, day, today });
+  const dayGate = resolveDayGate({ subscription, day, today, stacked });
   const roleAllowed = canRoleDeduct(role);
 
   return entitlements.map((entitlement) => {
@@ -194,6 +199,17 @@ async function markSelectionConsumed({ dayId, selection, actorId, role }) {
   );
 }
 
+async function isContainerSubscription(subscription) {
+  if (!subscription) return false;
+  const {
+    isPersistedStackingSelectionEnabled,
+  } = require("../subscription/subscriptionStackingSelectionEligibilityService");
+  return Boolean(await isPersistedStackingSelectionEnabled({
+    userId: subscription.userId,
+    subscriptionId: subscription._id,
+  }));
+}
+
 async function deductDeliveryAddon({
   dayId,
   balanceBucketId,
@@ -211,11 +227,12 @@ async function deductDeliveryAddon({
   const day = await SubscriptionDay.findById(dayId).lean();
   if (!day) throw serviceError("DAY_NOT_FOUND", "Subscription day not found", 404);
   const subscription = await Subscription.findById(day.subscriptionId).lean();
-  const gate = resolveDayGate({ subscription, day, today });
+  const stacked = await isContainerSubscription(subscription);
+  const gate = resolveDayGate({ subscription, day, today, stacked });
   if (gate) throw serviceError(gate, BLOCK_REASON_AR[gate] || "Add-on cannot be deducted");
 
   const bucketKey = id(balanceBucketId);
-  const before = buildPlanRows(subscription, day, { today, role })
+  const before = buildPlanRows(subscription, day, { today, role, stacked })
     .find((row) => row.balanceBucketId === bucketKey);
   if (!before) throw serviceError("ADDON_BALANCE_MISSING", BLOCK_REASON_AR.ADDON_BALANCE_MISSING, 404);
   if (before.todayConsumedQty >= before.quantityPerDay) {
@@ -242,7 +259,7 @@ async function deductDeliveryAddon({
         deducted: false,
         alreadyDeducted: true,
         deductedQty: 0,
-        plan: buildPlanRows(latestSubscription, reservedDay, { today, role })
+        plan: buildPlanRows(latestSubscription, reservedDay, { today, role, stacked })
           .find((row) => row.balanceBucketId === bucketKey) || null,
       };
     }
@@ -271,7 +288,7 @@ async function deductDeliveryAddon({
     deducted: consumedCount > 0,
     alreadyDeducted: consumedCount === 0,
     deductedQty: consumedCount,
-    plan: buildPlanRows(latestSubscription, latestDay, { today, role })
+    plan: buildPlanRows(latestSubscription, latestDay, { today, role, stacked })
       .find((row) => row.balanceBucketId === bucketKey) || null,
   };
 }
@@ -283,4 +300,5 @@ module.exports = {
   buildDeliveryAddonSummaries,
   canRoleDeduct,
   deductDeliveryAddon,
+  isContainerSubscription,
 };

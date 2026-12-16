@@ -704,7 +704,7 @@ async function applyPurchaseToSubscription({ runtime, subscription, plan, line, 
   throw createError("ADDON_PURCHASE_CONFLICT", "The subscription changed while applying the purchase; retry", 409);
 }
 
-async function finalizePurchase({ runtime, payment, subscription, line, plan, actorId, businessDate }) {
+async function finalizePurchase({ runtime, payment, subscription, line, plan, actorId, businessDate, isStacked = false }) {
   await runtime.markPaymentApplied(payment._id);
   await runtime.writeAudit({
     entityType: "subscription",
@@ -724,6 +724,11 @@ async function finalizePurchase({ runtime, payment, subscription, line, plan, ac
       method: line.method,
     },
   });
+  // Container (stacked) days: the stacking planner rewrites day.addonSelections
+  // on every edit of an open day, which would drop a reservation made here while
+  // the bucket keeps it reserved (a leaked unit). So no upcoming-day reservation
+  // for containers; staff deduct from the delivery board once the day is locked.
+  if (isStacked) return;
   try {
     await runtime.syncUpcomingDays({ subscriptionId: subscription._id, businessDate });
   } catch (err) {
@@ -783,7 +788,7 @@ async function purchaseDashboardAddonSubscription({
       current = applied.subscription;
     }
     if (!existingPayment.applied) {
-      await finalizePurchase({ runtime, payment: existingPayment, subscription: current, line: resumeLine, plan: resumePlan, actorId, businessDate: context.businessDate });
+      await finalizePurchase({ runtime, payment: existingPayment, subscription: current, line: resumeLine, plan: resumePlan, actorId, businessDate: context.businessDate, isStacked: Boolean(context.isStacked) });
     }
     return buildPurchaseResult({ payment: existingPayment, subscription: current, plan: resumePlan, line: resumeLine, idempotent: true });
   }
@@ -881,7 +886,7 @@ async function purchaseDashboardAddonSubscription({
   }
 
   const applied = await applyPurchaseToSubscription({ runtime, subscription, plan, line, purchaseKey });
-  await finalizePurchase({ runtime, payment, subscription: applied.subscription, line, plan, actorId, businessDate: context.businessDate });
+  await finalizePurchase({ runtime, payment, subscription: applied.subscription, line, plan, actorId, businessDate: context.businessDate, isStacked: Boolean(context.isStacked) });
   return buildPurchaseResult({ payment, subscription: applied.subscription, plan, line, idempotent: applied.alreadyApplied });
 }
 

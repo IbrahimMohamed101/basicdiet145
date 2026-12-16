@@ -10,7 +10,7 @@ const { mapSubscriptionDelivery, mapOneTimeOrderDelivery } = require("../mappers
 const { resolveEffectiveFulfillmentMode } = require("./subscription/subscriptionFulfillmentPolicyService");
 const { shouldBlockOneTimeOrderDelivery } = require("../utils/oneTimeOrderDeliveryGate");
 const { normalizeDeliveryStatus } = require("./deliveryWorkflowService");
-const { buildDeliveryAddonSummaries } = require("./dashboard/deliveryAddonDeductionService");
+const { buildDeliveryAddonSummaries, isContainerSubscription } = require("./dashboard/deliveryAddonDeductionService");
 
 const BUSINESS_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -274,6 +274,14 @@ async function listCourierDeliveryQueue({ date, role = "" } = {}) {
     deliveries.filter((delivery) => delivery.orderId).map((delivery) => [String(delivery.orderId), delivery])
   );
 
+  // Container status only matters for subscriptions that own add-ons.
+  const containerIds = new Set();
+  await Promise.all(subscriptions
+    .filter((subscription) => Array.isArray(subscription.addonSubscriptions) && subscription.addonSubscriptions.length)
+    .map(async (subscription) => {
+      if (await isContainerSubscription(subscription)) containerIds.add(String(subscription._id));
+    }));
+
   const mappedDays = dayDocs.map((day) => {
     const subscription = subscriptionMap.get(String(day.subscriptionId));
     const user = userMap.get(String(subscription.userId));
@@ -284,7 +292,11 @@ async function listCourierDeliveryQueue({ date, role = "" } = {}) {
     );
     return {
       ...mapSubscriptionDelivery(snapshot, user),
-      deliveryAddons: buildDeliveryAddonSummaries(subscription, day, { today, role }),
+      deliveryAddons: buildDeliveryAddonSummaries(subscription, day, {
+        today,
+        role,
+        stacked: containerIds.has(String(subscription._id)),
+      }),
     };
   });
 
