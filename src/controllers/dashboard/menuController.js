@@ -53,6 +53,7 @@ function listOptions(req) {
     view: req.query.view,
     context: req.query.context,
     linkableFor: req.query.linkableFor,
+    nutritionStatus: req.query.nutritionStatus,
   };
 }
 

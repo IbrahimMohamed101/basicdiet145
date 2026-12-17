@@ -10,6 +10,12 @@ const {
   resolveProteinFamilyClassification,
 } = require("../../config/mealPlannerContract");
 
+const CatalogItem = require("../../models/CatalogItem");
+const { createPlaceholderForProduct, nutritionStatusOf } = require("../catalog/catalogItemService");
+
+// "needs_data" = missing + incomplete (everything the app would render without calories).
+const NUTRITION_STATUSES = Object.freeze(["missing", "incomplete", "complete", "needs_data"]);
+
 const NORMAL_PROTEIN_FAMILY_KEY_SET = new Set(PROTEIN_FAMILY_KEYS);
 
 function isProteinOptionGroup(group = {}) {
@@ -437,6 +443,67 @@ function createMenuCatalogAdminService(deps) {
     };
   }
 
+  async function applyNutritionStatusFilter(query, rawStatus) {
+    const status = String(rawStatus === undefined || rawStatus === null ? "" : rawStatus).trim();
+    if (!status) return;
+    if (!NUTRITION_STATUSES.includes(status)) {
+      throw new MenuValidationError(
+        `nutritionStatus must be one of: ${NUTRITION_STATUSES.join(", ")}`,
+        "INVALID_NUTRITION_STATUS",
+        400
+      );
+    }
+    if (status === "missing") {
+      query.catalogItemId = null;
+      return;
+    }
+    const calorieMatch = status === "complete"
+      ? { "nutrition.calories": { $gt: 0 } }
+      : { $or: [{ "nutrition.calories": { $lte: 0 } }, { "nutrition.calories": { $exists: false } }] };
+    const ids = (await CatalogItem.find(calorieMatch).select("_id").lean()).map((row) => row._id);
+    if (status === "needs_data") {
+      query.$and = [...(query.$and || []), { $or: [{ catalogItemId: null }, { catalogItemId: { $in: ids } }] }];
+      return;
+    }
+    query.catalogItemId = { $in: ids };
+  }
+
+  async function loadNutritionSummary(baseQuery) {
+    const [missing, linked] = await Promise.all([
+      MenuProduct.countDocuments({ ...baseQuery, catalogItemId: null }),
+      MenuProduct.find({ ...baseQuery, catalogItemId: { $ne: null } }).select("catalogItemId").lean(),
+    ]);
+    const ids = [...new Set(linked.map((row) => String(row.catalogItemId)))];
+    const completeIds = new Set(
+      (ids.length
+        ? await CatalogItem.find({ _id: { $in: ids }, "nutrition.calories": { $gt: 0 } }).select("_id").lean()
+        : []).map((row) => String(row._id))
+    );
+    const complete = linked.filter((row) => completeIds.has(String(row.catalogItemId))).length;
+    return { missing, incomplete: linked.length - complete, complete, total: missing + linked.length };
+  }
+
+  async function decorateProductsWithNutrition(rawRows, serializedRows) {
+    const ids = [...new Set(rawRows.map((row) => row.catalogItemId).filter(Boolean).map(String))];
+    const catalogRows = ids.length ? await CatalogItem.find({ _id: { $in: ids } }).lean() : [];
+    const byId = new Map(catalogRows.map((row) => [String(row._id), row]));
+    return serializedRows.map((payload, index) => {
+      const catalogItem = byId.get(String(rawRows[index].catalogItemId || "")) || null;
+      payload.nutritionStatus = catalogItem ? nutritionStatusOf(catalogItem.nutrition) : "missing";
+      payload.catalogItem = catalogItem
+        ? {
+          id: String(catalogItem._id),
+          key: catalogItem.key,
+          nameI18n: catalogItem.nameI18n || { ar: "", en: "" },
+          itemKind: catalogItem.itemKind || "product",
+          nutrition: catalogItem.nutrition || {},
+          autoCreated: catalogItem.autoCreated === true,
+        }
+        : null;
+      return payload;
+    });
+  }
+
   async function listProducts(options = {}) {
     const query = buildProductFilter(options);
     Object.assign(query, normalDashboardProductQuery(options.includeQuarantined === true));
@@ -444,35 +511,43 @@ function createMenuCatalogAdminService(deps) {
     if (isPickerView && !options.includeInactive) {
       query.isActive = true;
     }
-    
+    const summaryBaseQuery = { ...query };
+    if (!isPickerView) await applyNutritionStatusFilter(query, options.nutritionStatus);
+
     const pagination = parsePaginationOptions(options);
     let find = MenuProduct.find(query).sort({ sortOrder: 1, createdAt: -1 });
-    
+
     if (isPickerView) {
       find = find.populate("categoryId");
     }
-    
+
     find = find.lean();
     const serializeFn = isPickerView ? serializeDashboardPickerProduct : serializeDashboardProduct;
+    const serializeRows = async (rows) => {
+      const serialized = rows.map((row) => serializeFn(row));
+      return isPickerView ? serialized : decorateProductsWithNutrition(rows, serialized);
+    };
 
     if (!pagination) {
       const rows = await find;
-      return rows.map(serializeFn);
+      return serializeRows(rows);
     }
 
-    const [rows, total] = await Promise.all([
+    const [rows, total, nutritionSummary] = await Promise.all([
       find.skip(pagination.skip).limit(pagination.limit),
       MenuProduct.countDocuments(query),
+      isPickerView ? null : loadNutritionSummary(summaryBaseQuery),
     ]);
 
     return {
-      items: rows.map(serializeFn),
+      items: await serializeRows(rows),
       pagination: {
         page: pagination.page,
         limit: pagination.limit,
         total,
         pages: Math.ceil(total / pagination.limit),
       },
+      ...(nutritionSummary ? { nutritionSummary } : {}),
     };
   }
 
@@ -1477,9 +1552,27 @@ function createMenuCatalogAdminService(deps) {
     const category = await MenuCategory.findOne({ _id: payload.categoryId, isActive: true }).lean();
     if (!category) throw new MenuValidationError("categoryId does not reference an active category", "CATEGORY_NOT_FOUND", 404);
     if (payload.catalogItemId) await assertCatalogItemLinkable(payload.catalogItemId);
-    return serializeDashboardProduct(
-      await createEntity(MenuProduct, payload, { entityType: "menu_product", actor })
-    );
+    // Never let a new product start "blind": without an explicit link, create an
+    // empty placeholder record (flagged autoCreated, nutritionStatus=incomplete).
+    let placeholderId = null;
+    const wantsAutoCatalogItem = !payload.catalogItemId
+      && !(body && (body.autoCreateCatalogItem === false || body.autoCreateCatalogItem === "false"));
+    if (wantsAutoCatalogItem) {
+      const placeholder = await createPlaceholderForProduct({
+        name: payload.name,
+        itemKind: body && body.catalogItemKind ? body.catalogItemKind : "product",
+      });
+      placeholderId = placeholder.id;
+      payload.catalogItemId = placeholderId;
+    }
+    try {
+      return serializeDashboardProduct(
+        await createEntity(MenuProduct, payload, { entityType: "menu_product", actor })
+      );
+    } catch (err) {
+      if (placeholderId) await CatalogItem.deleteOne({ _id: placeholderId }).catch(() => {});
+      throw err;
+    }
   }
 
   async function createOptionGroup(body, actor) {
@@ -1548,6 +1641,21 @@ function createMenuCatalogAdminService(deps) {
       });
       if (activeGroupCount > 0) existingForPayload = { ...existing, isCustomizable: true };
     }
+    // The link is immutable once set, except while it still points at an empty
+    // auto-created placeholder: then it may be swapped for an existing record.
+    let replaceablePlaceholderId = null;
+    if (
+      existing.catalogItemId
+      && hasOwn(body, "catalogItemId")
+      && body.catalogItemId
+      && String(body.catalogItemId) !== String(existing.catalogItemId)
+    ) {
+      const current = await CatalogItem.findById(existing.catalogItemId).lean();
+      if (current && current.autoCreated === true && nutritionStatusOf(current.nutrition) === "incomplete") {
+        replaceablePlaceholderId = current._id;
+        existingForPayload = { ...existingForPayload, catalogItemId: null };
+      }
+    }
     const payload = normalizeProductPayload(body, existingForPayload);
     const effectiveCategoryId = hasOwn(payload, "categoryId") ? payload.categoryId : existing.categoryId;
     const category = await MenuCategory.findOne({ _id: effectiveCategoryId, isActive: true }).lean();
@@ -1556,6 +1664,13 @@ function createMenuCatalogAdminService(deps) {
       await assertCatalogItemLinkable(payload.catalogItemId);
     }
     const product = await updateEntity(MenuProduct, id, payload, { entityType: "menu_product", actor, action: changeAction(payload) });
+    if (replaceablePlaceholderId) {
+      const stillUsed = await Promise.all([
+        MenuProduct.exists({ catalogItemId: replaceablePlaceholderId }),
+        MenuOption.exists({ catalogItemId: replaceablePlaceholderId }),
+      ]);
+      if (!stillUsed.some(Boolean)) await CatalogItem.deleteOne({ _id: replaceablePlaceholderId }).catch(() => {});
+    }
     if (payload.isCustomizable === false) {
       await Promise.all([
         ProductOptionGroup.updateMany({ productId: id }, { $set: { isActive: false, isVisible: false, isAvailable: false } }),

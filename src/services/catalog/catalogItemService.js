@@ -118,6 +118,47 @@ function normalizePayload(body = {}, existing = null) {
   };
 }
 
+function nutritionStatusOf(nutrition) {
+  return Number(nutrition && nutrition.calories) > 0 ? "complete" : "incomplete";
+}
+
+function normalizeNameForCompare(value) {
+  return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function normalizeRequestedKey(value) {
+  const key = String(value === undefined || value === null ? "" : value).trim().toLowerCase();
+  if (!key) return "";
+  if (!/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(key)) {
+    throw new CatalogItemError("key must be snake_case (a-z, 0-9, _)", "CATALOG_ITEM_VALIDATION_ERROR", 400, { fieldName: "key" });
+  }
+  return key;
+}
+
+async function findDuplicateCatalogItems({ key, nameI18n }) {
+  const or = [];
+  if (key) or.push({ key });
+  for (const lang of ["ar", "en"]) {
+    const name = normalizeNameForCompare(nameI18n && nameI18n[lang]);
+    if (!name) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    or.push({ [`nameI18n.${lang}`]: new RegExp(`^\\s*${escaped.replace(/ /g, "\\s+")}\\s*$`, "i") });
+  }
+  if (!or.length) return [];
+  const rows = await CatalogItem.find({ $or: or }).sort({ createdAt: 1 }).limit(10).lean();
+  const counts = await countUsageForIds(rows.map((row) => row._id));
+  return rows.map((row) => ({
+    ...serialize(row, counts.get(String(row._id))),
+    matchedBy: [
+      key && row.key === key ? "key" : null,
+      ...["ar", "en"].map((lang) => {
+        const wanted = normalizeNameForCompare(nameI18n && nameI18n[lang]);
+        return wanted && normalizeNameForCompare(row.nameI18n && row.nameI18n[lang]) === wanted ? `name.${lang}` : null;
+      }),
+    ].filter(Boolean),
+  }));
+}
+
 function serialize(row, counts = {}) {
   if (!row) return null;
   const obj = typeof row.toObject === "function" ? row.toObject() : { ...row };
@@ -133,6 +174,8 @@ function serialize(row, counts = {}) {
     nutrition: obj.nutrition || {},
     isActive: obj.isActive !== false,
     isAvailable: obj.isAvailable !== false,
+    autoCreated: obj.autoCreated === true,
+    nutritionStatus: nutritionStatusOf(obj.nutrition),
     linkedProductsCount,
     linkedOptionsCount,
     usageCount: linkedProductsCount + linkedOptionsCount,
@@ -215,7 +258,22 @@ async function getCatalogItem(id) {
 
 async function createCatalogItem(body = {}) {
   const payload = normalizePayload(body);
-  const key = await generateUniqueKey({
+  const requestedKey = normalizeRequestedKey(body.key);
+  const allowDuplicate = body.allowDuplicate === true || body.allowDuplicate === "true";
+  if (!allowDuplicate) {
+    const duplicates = await findDuplicateCatalogItems({ key: requestedKey, nameI18n: payload.nameI18n });
+    if (duplicates.length) {
+      throw new CatalogItemError(
+        "A CatalogItem with the same key or name already exists",
+        "CATALOG_ITEM_DUPLICATE",
+        409,
+        { duplicates, messageAr: "يوجد سجل تغذية بنفس الاسم أو المفتاح" }
+      );
+    }
+  } else if (requestedKey && (await CatalogItem.exists({ key: requestedKey }))) {
+    throw new CatalogItemError("CatalogItem key already exists", "CATALOG_ITEM_KEY_EXISTS", 409);
+  }
+  const key = requestedKey || await generateUniqueKey({
     name: payload.nameI18n,
     fallbackPrefix: payload.itemKind || "catalog_item",
     exists: (candidate) => CatalogItem.exists({ key: candidate }),
@@ -257,8 +315,32 @@ async function updateCatalogItem(id, body = {}) {
   }
 }
 
+/**
+ * Creates an empty placeholder record for a freshly created product so it never
+ * starts "blind". Reuses nothing: duplicate protection is bypassed on purpose
+ * because the placeholder is flagged autoCreated and can be swapped later.
+ */
+async function createPlaceholderForProduct({ name, itemKind = "product", baseKey = "" } = {}) {
+  const nameI18n = localizedString(name, "name", { required: true });
+  const key = await generateUniqueKey({
+    name: baseKey || nameI18n,
+    fallbackPrefix: itemKind || "catalog_item",
+    exists: (candidate) => CatalogItem.exists({ key: candidate }),
+  });
+  const row = await CatalogItem.create({
+    key,
+    nameI18n,
+    itemKind: normalizeItemKind(itemKind),
+    nutrition: { calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0 },
+    autoCreated: true,
+  });
+  return serialize(row);
+}
+
 module.exports = {
   CatalogItemError,
+  createPlaceholderForProduct,
+  nutritionStatusOf,
   createCatalogItem,
   getCatalogItem,
   listCatalogItems,

@@ -51,6 +51,9 @@ const CatalogItemSchema = new mongoose.Schema(
     nutrition: { type: NutritionSchema, default: () => ({}) },
     isActive: { type: Boolean, default: true, index: true },
     isAvailable: { type: Boolean, default: true, index: true },
+    // true for empty placeholder records created automatically with a new product;
+    // such a record may still be swapped for an existing one until it is filled in.
+    autoCreated: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
