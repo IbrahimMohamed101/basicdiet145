@@ -116,4 +116,18 @@ async function enrichSubscriptionMenuNutrition(body) {
   return body;
 }
 
-module.exports = { enrichSubscriptionMenuNutrition, resolveNutrition, normalizeNutrition };
+/** Enriches flat entries whose `id` is a MenuOption id (e.g. legacy premiumMeals rows). */
+async function enrichOptionEntries(entries) {
+  const list = (Array.isArray(entries) ? entries : []).filter((entry) => isObject(entry) && optionId(entry));
+  if (!list.length) return entries;
+  const docs = await MenuOption.find({ _id: { $in: [...new Set(list.map(optionId))] } }).select("catalogItemId nutrition").lean();
+  const catalogItemsById = await loadCatalogItemsByIdForDocs(docs);
+  const byId = new Map(docs.map((row) => [String(row._id), row]));
+  for (const entry of list) {
+    const doc = byId.get(optionId(entry));
+    applyNutrition(entry, doc, doc && doc.catalogItemId ? catalogItemsById.get(String(doc.catalogItemId)) : null, "per_serving");
+  }
+  return entries;
+}
+
+module.exports = { enrichOptionEntries, enrichSubscriptionMenuNutrition, resolveNutrition, normalizeNutrition };

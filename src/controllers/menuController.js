@@ -19,7 +19,7 @@ const {
   resolveDeliveryCatalog,
 } = require("../utils/subscription/subscriptionCatalog");
 const { getMealPlannerCatalog } = require("../services/subscription/mealPlannerCatalogService");
-const { enrichSubscriptionMenuNutrition } = require("../services/subscription/subscriptionMenuNutritionEnricher");
+const { enrichSubscriptionMenuNutrition, enrichOptionEntries } = require("../services/subscription/subscriptionMenuNutritionEnricher");
 const { resolvePremiumUpgrade } = require("../services/subscription/premiumUpgradeConfigService");
 const { resolvePremiumKeyFromName } = require("../utils/subscription/premiumIdentity");
 const {
@@ -100,6 +100,14 @@ function resolveMealCard(doc, lang, category = null) {
     proteinGrams: normalizedDoc.proteinGrams,
     carbGrams: normalizedDoc.carbGrams,
     fatGrams: normalizedDoc.fatGrams,
+    calories: Number(normalizedDoc.calories || 0),
+    nutrition: {
+      calories: Number(normalizedDoc.calories || 0),
+      proteinGrams: Number(normalizedDoc.proteinGrams || 0),
+      carbGrams: Number(normalizedDoc.carbGrams || 0),
+      fatGrams: Number(normalizedDoc.fatGrams || 0),
+    },
+    nutritionBasis: "per_serving",
   };
 }
 
@@ -485,6 +493,9 @@ async function getSubscriptionMenu(req, res) {
   };
   // Detach from any shared/cached catalog objects before adding nutrition.
   const body = await enrichSubscriptionMenuNutrition(JSON.parse(JSON.stringify(data)));
+  // Legacy premium rows are keyed by MenuOption id.
+  await enrichOptionEntries(body.premiumMeals);
+  await enrichOptionEntries(body.mealPlanner && body.mealPlanner.premiumMeals && body.mealPlanner.premiumMeals.items);
   return res.status(200).json({ status: true, data: body });
 }
 

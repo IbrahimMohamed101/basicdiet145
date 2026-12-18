@@ -5,7 +5,7 @@ const mongoose = require("mongoose");
 const MenuProduct = require("../src/models/MenuProduct");
 const MenuOption = require("../src/models/MenuOption");
 const CatalogItem = require("../src/models/CatalogItem");
-const { enrichSubscriptionMenuNutrition } = require("../src/services/subscription/subscriptionMenuNutritionEnricher");
+const { enrichSubscriptionMenuNutrition, enrichOptionEntries } = require("../src/services/subscription/subscriptionMenuNutritionEnricher");
 
 const oid = () => String(new mongoose.Types.ObjectId());
 const chain = (rows) => ({ select: () => ({ lean: async () => rows }), lean: async () => rows });
@@ -63,6 +63,12 @@ async function main() {
   const keep = { id: String(productFixed._id), optionGroups: [], nutrition: { calories: 99 }, calories: 99 };
   await enrichSubscriptionMenuNutrition({ items: [keep] });
   assert.strictEqual(keep.calories, 99);
+
+  const premium = [{ id: String(optionOwn._id) }, { id: "x" }];
+  await enrichOptionEntries(premium);
+  assert.strictEqual(premium[0].calories, 130);
+  assert.strictEqual(premium[0].nutritionBasis, "per_serving");
+  assert.strictEqual(premium[1].nutrition, undefined);
 
   console.log("PASS subscription menu nutrition enrichment");
 }
