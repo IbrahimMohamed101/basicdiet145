@@ -19,6 +19,7 @@ const {
   resolveDeliveryCatalog,
 } = require("../utils/subscription/subscriptionCatalog");
 const { getMealPlannerCatalog } = require("../services/subscription/mealPlannerCatalogService");
+const { enrichSubscriptionMenuNutrition } = require("../services/subscription/subscriptionMenuNutritionEnricher");
 const { resolvePremiumUpgrade } = require("../services/subscription/premiumUpgradeConfigService");
 const { resolvePremiumKeyFromName } = require("../utils/subscription/premiumIdentity");
 const {
@@ -468,9 +469,7 @@ async function getSubscriptionMenu(req, res) {
     customMealBasePrice,
   });
 
-  return res.status(200).json({
-    status: true,
-    data: {
+  const data = {
       ...mealCatalog,
       plans: mappedPlans,
       delivery: deliveryCatalog,
@@ -483,8 +482,10 @@ async function getSubscriptionMenu(req, res) {
           { id: "mealSelection", title: lang === "en" ? "Meal Selection" : "اختيار الوجبات" },
         ],
       },
-    },
-  });
+  };
+  // Detach from any shared/cached catalog objects before adding nutrition.
+  const body = await enrichSubscriptionMenuNutrition(JSON.parse(JSON.stringify(data)));
+  return res.status(200).json({ status: true, data: body });
 }
 
 async function getSubscriptionMealPlannerMenu(req, res) {
@@ -571,9 +572,11 @@ async function getSubscriptionMealPlannerMenu(req, res) {
     data.addons = legacyPlannerAddons;
   }
 
+  // Detach from any shared/cached catalog objects before adding nutrition.
+  const body = await enrichSubscriptionMenuNutrition(JSON.parse(JSON.stringify(data)));
   return res.status(200).json({
     status: true,
-    data,
+    data: body,
   });
 }
 
