@@ -13,6 +13,11 @@ const {
   resolveAddonChargeTotalHalala,
   resolveSubscriptionAddonBillingMode,
 } = require("../utils/subscription/subscriptionCatalog");
+const {
+  normalizeAddonDurationDays,
+  loadAddonDurationPriceTable,
+  resolveAddonDurationPriceOrThrow,
+} = require("./subscription/addonDurationPricing");
 
 const SYSTEM_CURRENCY = "SAR";
 const STATE_KEY = Symbol.for(
@@ -217,13 +222,16 @@ async function preparePlanOnlyAddonSelections(payload, runtimeOverrides = {}) {
       continue;
     }
 
-    const existing = deferredByPlanId.get(planId);
+    const durationDays = normalizeAddonDurationDays(raw, index);
+    const deferredKey = `${planId}:${durationDays || "plan"}`;
+    const existing = deferredByPlanId.get(deferredKey);
     if (existing) {
       existing.quantityPerDay += quantityPerDay;
     } else {
-      deferredByPlanId.set(planId, {
+      deferredByPlanId.set(deferredKey, {
         addonPlanId: planId,
         quantityPerDay,
+        durationDays,
         sourceRequestShape: typeof raw === "string" ? "legacy_string_id" : "object",
         addonPlan: plan,
       });
@@ -304,6 +312,7 @@ function buildDeferredAddonSubscription({ item, plan, quote, lang }) {
     quantityPerDay: Number(item.quantityPerDay || item.qty || 1),
     purchasedDailyQty: Number(item.quantityPerDay || item.qty || 1),
     includedTotalQty: Number(item.includedTotalQty || 0),
+    durationDays: Number(item.durationDays || item.daysCount || 0) || null,
     unitPlanPriceHalala: Number(item.unitPlanPriceHalala || item.unitPriceHalala || 0),
     totalHalala: Number(item.totalHalala || 0),
     currency: item.currency || SYSTEM_CURRENCY,
@@ -358,6 +367,13 @@ async function appendDeferredAddonPlansToQuote(
   const planIds = uniqueStrings(deferredSelections.map((row) => row.addonPlanId));
   const prices = await runtime.loadAddonPlanPrices(planIds, quote.plan._id);
   const priceByPlanId = new Map((prices || []).map((row) => [String(row.addonPlanId), row]));
+  const planDaysCount = Number(quote.plan.daysCount || 0);
+  const customDurationPlanIds = deferredSelections
+    .filter((row) => row.durationDays && Number(row.durationDays) !== planDaysCount)
+    .map((row) => row.addonPlanId);
+  const durationPriceTable = customDurationPlanIds.length
+    ? await (runtime.loadAddonDurationPriceTable || loadAddonDurationPriceTable)(customDurationPlanIds)
+    : new Map();
   quote.addonItems = Array.isArray(quote.addonItems) ? quote.addonItems : [];
   quote.addonSubscriptions = Array.isArray(quote.addonSubscriptions)
     ? quote.addonSubscriptions
@@ -367,7 +383,15 @@ async function appendDeferredAddonPlansToQuote(
   for (const row of deferredSelections) {
     const plan = validateDeferredPlanOrThrow(row);
     const addonPlanId = String(plan._id);
-    const matrixPrice = priceByPlanId.get(addonPlanId);
+    const customDuration = resolveAddonDurationPriceOrThrow({
+      addonPlanId,
+      durationDays: row.durationDays,
+      planDaysCount,
+      table: durationPriceTable,
+    });
+    const matrixPrice = customDuration
+      ? { priceHalala: customDuration.unitPriceHalala }
+      : priceByPlanId.get(addonPlanId);
     if (!matrixPrice) {
       const error = new Error(
         `Addon plan ${addonPlanId} is not configured for the selected base plan`
@@ -386,7 +410,7 @@ async function appendDeferredAddonPlansToQuote(
     }
 
     const quantityPerDay = Number(row.quantityPerDay || 1);
-    const daysCount = Number(quote.plan.daysCount || 0);
+    const daysCount = customDuration ? customDuration.durationDays : planDaysCount;
     const includedTotalQty = daysCount * quantityPerDay;
     const totalHalala = resolveAddonChargeTotalHalala({
       unitPriceHalala,
