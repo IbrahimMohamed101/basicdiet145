@@ -237,8 +237,8 @@ async function activateDashboardPurchaseIntoExistingContainer({
       contract,
       legacyRuntimeData,
     });
-  // Without a transaction add-ons are credited to the container's add-on wallet
-  // instead of P3 extra wallets on the stacked batch.
+  // Add-ons are always credited to the container's add-on wallet (inside the
+  // session when there is a transaction), never to P3 extra wallets.
   const addonPurchase = require("./subscription/subscriptionDashboardAddonPurchaseService");
   const draft = buildDashboardPurchaseDraft({
     userId,
@@ -249,8 +249,16 @@ async function activateDashboardPurchaseIntoExistingContainer({
   });
   // The cashier contract carries add-ons on entitlementContract (pinned on the
   // draft), not on the activation payload.
-  const { subscriptionPayload, addonRows } =
-    addonPurchase.splitCheckoutAddonRows(fullSubscriptionPayload, { draft });
+  const split = addonPurchase.splitCheckoutAddonRows(fullSubscriptionPayload, { draft });
+  const subscriptionPayload = split.subscriptionPayload;
+  // Last fallback: the controller's legacy runtime rows (quote.addonSubscriptions).
+  const addonRows = split.addonRows.length
+    ? split.addonRows
+    : (Array.isArray(legacyRuntimeData && legacyRuntimeData.addonSubscriptions)
+      ? legacyRuntimeData.addonSubscriptions
+      : []);
+  const activationDraft = addonRows.length ? addonPurchase.withoutPinnedAddons(draft) : draft;
+  const addonSourceKey = `dashboard-stack:${String(draft.dashboardPurchaseId)}`;
   const payment = {
     status: "paid",
     userId,
@@ -262,9 +270,9 @@ async function activateDashboardPurchaseIntoExistingContainer({
     // With a transaction the P3 extra wallets work as before.
     const result =
       await activatePinnedExtrasPaidDraftIntoExistingContainerTransactional({
-        draft,
+        draft: activationDraft,
         payment,
-        subscriptionPayload: fullSubscriptionPayload,
+        subscriptionPayload,
         businessDate,
         session,
         expectedParentSubscriptionId: activeContainer._id,
@@ -275,6 +283,13 @@ async function activateDashboardPurchaseIntoExistingContainer({
     await materializeStackingSubscriptionDaysTransactional({
       container: result.container,
       batch: result.purchaseBatch,
+      session,
+    });
+    await addonPurchase.creditCheckoutAddonRowsToSubscription({
+      subscriptionId: result.container._id,
+      addonRows,
+      sourceKey: addonSourceKey,
+      daysCount: draft.daysCount,
       session,
     });
     return result.container;
@@ -290,7 +305,7 @@ async function activateDashboardPurchaseIntoExistingContainer({
   });
   try {
     const result = await activatePaidDraftIntoExistingContainerStandalone({
-      draft: addonRows.length ? addonPurchase.withoutPinnedAddons(draft) : draft,
+      draft: activationDraft,
       payment,
       subscriptionPayload,
       businessDate,
@@ -308,7 +323,7 @@ async function activateDashboardPurchaseIntoExistingContainer({
     await addonPurchase.creditCheckoutAddonRowsToSubscription({
       subscriptionId: result.container._id,
       addonRows,
-      sourceKey: `dashboard-stack:${String(draft.dashboardPurchaseId)}`,
+      sourceKey: addonSourceKey,
       daysCount: draft.daysCount,
     });
     return result.container;
