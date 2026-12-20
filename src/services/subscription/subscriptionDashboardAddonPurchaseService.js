@@ -93,9 +93,9 @@ function defaultRuntime() {
       const { buildMenuProductsSnapshot } = require("./subscriptionOwnedAddonSnapshotService");
       return buildMenuProductsSnapshot(productIds);
     },
-    async findSubscription(subscriptionId) {
+    async findSubscription(subscriptionId, session = null) {
       if (!mongoose.Types.ObjectId.isValid(String(subscriptionId))) return null;
-      return Subscription.findById(subscriptionId).select("+appliedAddonPurchaseKeys").lean();
+      return Subscription.findById(subscriptionId).select("+appliedAddonPurchaseKeys").session(session).lean();
     },
     async getBusinessDate() {
       const { getRestaurantBusinessDate } = require("../restaurantHoursService");
@@ -805,11 +805,21 @@ async function creditCheckoutAddonRowsToSubscription({
   addonRows = [],
   sourceKey,
   daysCount = 0,
+  session = null,
   runtime: runtimeOverrides = null,
 } = {}) {
   if (!Array.isArray(addonRows) || !addonRows.length) return { credited: 0, alreadyApplied: 0 };
   if (!clean(sourceKey)) throw createError("ADDON_CREDIT_SOURCE_REQUIRED", "A stable source key is required", 500);
-  const runtime = resolveRuntime(runtimeOverrides);
+  const baseRuntime = resolveRuntime(runtimeOverrides);
+  // Inside a transaction the container is already written by the activation,
+  // so the credit must read and write through the same session.
+  const runtime = session
+    ? {
+      ...baseRuntime,
+      findSubscription: (id) => baseRuntime.findSubscription(id, session),
+      updateSubscription: (filter, update, options = {}) => baseRuntime.updateSubscription(filter, update, { ...options, session }),
+    }
+    : baseRuntime;
   let subscription = await runtime.findSubscription(subscriptionId);
   if (!subscription) throw createError("NOT_FOUND", "Subscription not found", 404);
   let credited = 0;
