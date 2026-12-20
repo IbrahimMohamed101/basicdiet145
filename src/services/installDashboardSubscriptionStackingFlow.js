@@ -230,13 +230,18 @@ async function activateDashboardPurchaseIntoExistingContainer({
   const activeContainer = await activeQuery;
   if (!activeContainer) return null;
 
-  const { subscriptionPayload } =
+  const { subscriptionPayload: fullSubscriptionPayload } =
     subscriptionActivationService.buildCanonicalContractActivationPayload({
       userId,
       planId,
       contract,
       legacyRuntimeData,
     });
+  // Without a transaction add-ons are credited to the container's add-on wallet
+  // instead of P3 extra wallets on the stacked batch.
+  const addonPurchase = require("./subscription/subscriptionDashboardAddonPurchaseService");
+  const { subscriptionPayload, addonRows } =
+    addonPurchase.splitCheckoutAddonRows(fullSubscriptionPayload);
   const draft = buildDashboardPurchaseDraft({
     userId,
     planId,
@@ -252,11 +257,12 @@ async function activateDashboardPurchaseIntoExistingContainer({
   const now = new Date();
 
   if (hasActiveTransaction(session)) {
+    // With a transaction the P3 extra wallets work as before.
     const result =
       await activatePinnedExtrasPaidDraftIntoExistingContainerTransactional({
         draft,
         payment,
-        subscriptionPayload,
+        subscriptionPayload: fullSubscriptionPayload,
         businessDate,
         session,
         expectedParentSubscriptionId: activeContainer._id,
@@ -282,7 +288,7 @@ async function activateDashboardPurchaseIntoExistingContainer({
   });
   try {
     const result = await activatePaidDraftIntoExistingContainerStandalone({
-      draft,
+      draft: addonRows.length ? addonPurchase.withoutPinnedAddons(draft) : draft,
       payment,
       subscriptionPayload,
       businessDate,
@@ -296,6 +302,11 @@ async function activateDashboardPurchaseIntoExistingContainer({
       container: result.container,
       batch: result.purchaseBatch,
       session,
+    });
+    await addonPurchase.creditCheckoutAddonRowsToSubscription({
+      subscriptionId: result.container._id,
+      addonRows,
+      sourceKey: `dashboard-stack:${String(draft.dashboardPurchaseId)}`,
     });
     return result.container;
   } finally {

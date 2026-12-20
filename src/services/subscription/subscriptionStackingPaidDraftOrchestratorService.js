@@ -25,6 +25,11 @@ const {
   assertTransactionalSession,
 } = require("./subscriptionEntitlementLedgerService");
 
+function addonPurchaseService() {
+  // Lazy: keeps this module's load order independent of the purchase service.
+  return require("./subscriptionDashboardAddonPurchaseService");
+}
+
 function orchestratorError(code, message, status = 409, details = {}) {
   const err = new Error(message);
   err.code = code;
@@ -46,6 +51,9 @@ function defaultRuntime() {
     ),
     extraActivationEnabledForUser: (userId) => (
       isExtraActivationCanaryEnabledForUser(userId)
+    ),
+    creditAddonRows: (args) => (
+      addonPurchaseService().creditCheckoutAddonRowsToSubscription(args)
     ),
     forcePinnedExtrasActivation: false,
     materializeDays: (args) => (
@@ -197,9 +205,19 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
     );
   }
 
-  const paidExtrasPresent = hasPaidPurchaseExtras(
-    activationPayload.subscriptionPayload
-  );
+  // Without a transaction (production: standalone Mongo) add-ons never go
+  // through the P3 extra wallets, which need a transaction at fulfillment. They
+  // are split off here and credited to the container's add-on wallet once the
+  // base meals are stacked, like a first purchase or a dashboard add-on
+  // purchase. With a transaction the P3 path keeps working as before.
+  const standaloneSaga = !hasActiveTransaction(session);
+  const addonSplit = standaloneSaga
+    ? addonPurchaseService().splitCheckoutAddonRows(activationPayload.subscriptionPayload)
+    : { subscriptionPayload: activationPayload.subscriptionPayload, addonRows: [] };
+  const subscriptionPayload = addonSplit.subscriptionPayload;
+  const addonRows = addonSplit.addonRows;
+  const addonSourceKey = `stacking-checkout:${String(payment._id || draft._id)}`;
+  const paidExtrasPresent = hasPaidPurchaseExtras(subscriptionPayload);
   const usePinnedExtrasActivation = paidExtrasPresent && Boolean(
     runtime.forcePinnedExtrasActivation
     || runtime.extraActivationEnabledForUser(String(draft.userId))
@@ -260,9 +278,9 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
         );
       }
       const activation = await runtime.activateStandalone({
-        draft,
+        draft: addonRows.length ? addonPurchaseService().withoutPinnedAddons(draft) : draft,
         payment: preparedPayment,
-        subscriptionPayload: activationPayload.subscriptionPayload,
+        subscriptionPayload,
         businessDate,
         session,
         expectedParentSubscriptionId,
@@ -294,6 +312,13 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
           503
         );
       }
+      // Before completion: if this throws, the draft stays open and the retried
+      // activation (idempotent) reaches this credit again with the same key.
+      await runtime.creditAddonRows({
+        subscriptionId: activation.container._id,
+        addonRows,
+        sourceKey: addonSourceKey,
+      });
       await runtime.completeStandalone({
         draft,
         payment: preparedPayment,
@@ -323,7 +348,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
   const activation = await activateIntoContainer({
     draft,
     payment,
-    subscriptionPayload: activationPayload.subscriptionPayload,
+    subscriptionPayload,
     businessDate,
     session,
     expectedParentSubscriptionId,

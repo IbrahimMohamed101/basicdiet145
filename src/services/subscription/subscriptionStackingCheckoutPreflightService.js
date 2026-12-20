@@ -147,7 +147,9 @@ async function assertStackingCheckoutSupported({
   }
 
   const unsupported = buildUnsupportedExtrasDetails(quote);
-  if (unsupported.premium || unsupported.addons) {
+  // Add-ons are credited to the container's add-on wallet without transactions,
+  // so only premium meals still depend on the P3 extra rollout.
+  if (unsupported.premium) {
     const activationEligible = runtime.extraActivationEnabledForUser(userId);
     const selectionEligible = runtime.extraSelectionEnabledForUser(userId);
     if (!activationEligible || !selectionEligible) {
