@@ -212,7 +212,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
   // purchase. With a transaction the P3 path keeps working as before.
   const standaloneSaga = !hasActiveTransaction(session);
   const addonSplit = standaloneSaga
-    ? addonPurchaseService().splitCheckoutAddonRows(activationPayload.subscriptionPayload)
+    ? addonPurchaseService().splitCheckoutAddonRows(activationPayload.subscriptionPayload, { draft })
     : { subscriptionPayload: activationPayload.subscriptionPayload, addonRows: [] };
   const subscriptionPayload = addonSplit.subscriptionPayload;
   const addonRows = addonSplit.addonRows;
@@ -318,6 +318,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
         subscriptionId: activation.container._id,
         addonRows,
         sourceKey: addonSourceKey,
+        daysCount: draft.daysCount,
       });
       await runtime.completeStandalone({
         draft,

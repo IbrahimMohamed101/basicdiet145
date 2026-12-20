@@ -236,3 +236,22 @@ test("withoutPinnedAddons: the pinned P3 snapshot keeps premium and loses add-on
   assert.equal(stripped.stackingFinalization.mode, "dashboard_additive");
   assert.equal(draft.addonSubscriptions.length, 1, "the original draft is not mutated");
 });
+
+test("split: cashier add-ons pinned only on the draft (entitlementContract) are found", () => {
+  const draftRow = { addonPlanId: "a1", quantityPerDay: 1 };
+  const split = splitCheckoutAddonRows({ selectedMealsPerDay: 1 }, { draft: { addonSubscriptions: [draftRow] } });
+  assert.deepEqual(split.addonRows, [draftRow]);
+  assert.deepEqual(split.subscriptionPayload.addonSubscriptions, []);
+});
+
+test("credit: a row without includedTotalQty uses quantityPerDay x daysCount", async () => {
+  const { planId, state, runtime } = walletRuntime();
+  await creditCheckoutAddonRowsToSubscription({
+    subscriptionId: state.sub._id,
+    addonRows: [{ addonPlanId: String(planId), quantityPerDay: 1 }],
+    sourceKey: "dashboard-stack:x",
+    daysCount: 7,
+    runtime,
+  });
+  assert.equal(state.sub.addonBalance[0].remainingQty, 7);
+});
