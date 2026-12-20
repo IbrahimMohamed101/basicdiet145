@@ -25,6 +25,11 @@ const {
   assertTransactionalSession,
 } = require("./subscriptionEntitlementLedgerService");
 
+function addonPurchaseService() {
+  // Lazy: keeps this module's load order independent of the purchase service.
+  return require("./subscriptionDashboardAddonPurchaseService");
+}
+
 function orchestratorError(code, message, status = 409, details = {}) {
   const err = new Error(message);
   err.code = code;
@@ -46,6 +51,9 @@ function defaultRuntime() {
     ),
     extraActivationEnabledForUser: (userId) => (
       isExtraActivationCanaryEnabledForUser(userId)
+    ),
+    creditAddonRows: (args) => (
+      addonPurchaseService().creditCheckoutAddonRowsToSubscription(args)
     ),
     forcePinnedExtrasActivation: false,
     materializeDays: (args) => (
@@ -197,9 +205,16 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
     );
   }
 
-  const paidExtrasPresent = hasPaidPurchaseExtras(
+  // Add-ons never go through the transactional P3 extra wallets: they are split
+  // off here and credited to the container's add-on wallet once the base meals
+  // are stacked, exactly like a first purchase or a dashboard add-on purchase.
+  const addonSplit = addonPurchaseService().splitCheckoutAddonRows(
     activationPayload.subscriptionPayload
   );
+  const subscriptionPayload = addonSplit.subscriptionPayload;
+  const addonRows = addonSplit.addonRows;
+  const addonSourceKey = `stacking-checkout:${String(payment._id || draft._id)}`;
+  const paidExtrasPresent = hasPaidPurchaseExtras(subscriptionPayload);
   const usePinnedExtrasActivation = paidExtrasPresent && Boolean(
     runtime.forcePinnedExtrasActivation
     || runtime.extraActivationEnabledForUser(String(draft.userId))
@@ -262,7 +277,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
       const activation = await runtime.activateStandalone({
         draft,
         payment: preparedPayment,
-        subscriptionPayload: activationPayload.subscriptionPayload,
+        subscriptionPayload,
         businessDate,
         session,
         expectedParentSubscriptionId,
@@ -294,6 +309,13 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
           503
         );
       }
+      // Before completion: if this throws, the draft stays open and the retried
+      // activation (idempotent) reaches this credit again with the same key.
+      await runtime.creditAddonRows({
+        subscriptionId: activation.container._id,
+        addonRows,
+        sourceKey: addonSourceKey,
+      });
       await runtime.completeStandalone({
         draft,
         payment: preparedPayment,
@@ -323,7 +345,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
   const activation = await activateIntoContainer({
     draft,
     payment,
-    subscriptionPayload: activationPayload.subscriptionPayload,
+    subscriptionPayload,
     businessDate,
     session,
     expectedParentSubscriptionId,
@@ -367,6 +389,12 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
       503
     );
   }
+
+  await runtime.creditAddonRows({
+    subscriptionId: activation.container._id,
+    addonRows,
+    sourceKey: addonSourceKey,
+  });
 
   return {
     outcome: "stacked_into_existing_container",

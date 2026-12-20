@@ -8,8 +8,8 @@ const STACKING_CREATE_EXTRAS_CODE =
   "STACKING_CREATE_EXTRAS_NOT_SUPPORTED";
 
 const STACKING_CREATE_EXTRAS_MESSAGE_AR =
-  "لا يمكن إضافة إضافات أو وجبات مميزة مع باقة تُضاف إلى الرصيد الحالي. "
-  + "أزل الإضافات والوجبات المميزة من الفورم، أو أنشئ الاشتراك منفصلًا.";
+  "لا يمكن إضافة وجبات مميزة مع باقة تُضاف إلى الرصيد الحالي. "
+  + "أزل الوجبات المميزة من الفورم، أو أنشئ الاشتراك منفصلًا.";
 
 function requestPath(req = {}) {
   return String(req.originalUrl || req.url || "").split("?")[0];
@@ -54,7 +54,8 @@ function isStackIntoCurrentRequest(req = {}) {
 function blocksStackedExtras(req = {}) {
   if (!isStackIntoCurrentRequest(req)) return null;
   const extras = requestedExtras(req);
-  if (extras.addons < 1 && extras.premiumItems < 1) return null;
+  // Add-ons are credited to the container's add-on wallet; premium is still refused.
+  if (extras.premiumItems < 1) return null;
   return extras;
 }
 
@@ -113,7 +114,7 @@ function stackedExtrasBlockedResponse(res, extras = {}) {
   return res.status(409).json({
     status: false,
     message:
-      "Add-ons and premium meals cannot be sold with a package added to the current balance",
+      "Premium meals cannot be sold with a package added to the current balance",
     messageAr: STACKING_CREATE_EXTRAS_MESSAGE_AR,
     error: {
       code: STACKING_CREATE_EXTRAS_CODE,

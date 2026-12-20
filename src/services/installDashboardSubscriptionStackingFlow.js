@@ -230,13 +230,18 @@ async function activateDashboardPurchaseIntoExistingContainer({
   const activeContainer = await activeQuery;
   if (!activeContainer) return null;
 
-  const { subscriptionPayload } =
+  const { subscriptionPayload: fullSubscriptionPayload } =
     subscriptionActivationService.buildCanonicalContractActivationPayload({
       userId,
       planId,
       contract,
       legacyRuntimeData,
     });
+  // Add-ons are credited to the container's add-on wallet (no transactions),
+  // not seeded as P3 extra wallets on the stacked batch.
+  const addonPurchase = require("./subscription/subscriptionDashboardAddonPurchaseService");
+  const { subscriptionPayload, addonRows } =
+    addonPurchase.splitCheckoutAddonRows(fullSubscriptionPayload);
   const draft = buildDashboardPurchaseDraft({
     userId,
     planId,
@@ -269,6 +274,11 @@ async function activateDashboardPurchaseIntoExistingContainer({
       batch: result.purchaseBatch,
       session,
     });
+    await addonPurchase.creditCheckoutAddonRowsToSubscription({
+      subscriptionId: result.container._id,
+      addonRows,
+      sourceKey: `dashboard-stack:${String(draft.dashboardPurchaseId)}`,
+    });
     return result.container;
   }
 
@@ -296,6 +306,11 @@ async function activateDashboardPurchaseIntoExistingContainer({
       container: result.container,
       batch: result.purchaseBatch,
       session,
+    });
+    await addonPurchase.creditCheckoutAddonRowsToSubscription({
+      subscriptionId: result.container._id,
+      addonRows,
+      sourceKey: `dashboard-stack:${String(draft.dashboardPurchaseId)}`,
     });
     return result.container;
   } finally {

@@ -107,6 +107,10 @@ function defaultRuntime() {
       } = require("./subscriptionStackingSelectionEligibilityService");
       return isPersistedStackingSelectionEnabled({ userId, subscriptionId });
     },
+    async findAddonPlan(addonPlanId) {
+      if (!mongoose.Types.ObjectId.isValid(String(addonPlanId))) return null;
+      return Addon.findById(addonPlanId).lean();
+    },
     async loadAddonPlans() {
       return Addon.find({
         kind: "plan",
@@ -740,6 +744,72 @@ async function finalizePurchase({ runtime, payment, subscription, line, plan, ac
   }
 }
 
+// Paid add-on rows of a checkout that is stacked into an existing container
+// (a second purchase or a renewal while the subscription is still active).
+// They go to the container's add-on wallet through the same idempotent single
+// document write as a dashboard purchase, instead of the transactional P3 extra
+// wallets. `sourceKey` must be stable per payment so a retried activation
+// credits each plan exactly once.
+function splitCheckoutAddonRows(subscriptionPayload = {}) {
+  const addonRows = Array.isArray(subscriptionPayload.addonSubscriptions)
+    ? subscriptionPayload.addonSubscriptions
+    : [];
+  const hasAddonBalance = Array.isArray(subscriptionPayload.addonBalance)
+    && subscriptionPayload.addonBalance.length > 0;
+  if (!addonRows.length && !hasAddonBalance) {
+    return { subscriptionPayload, addonRows: [] };
+  }
+  return {
+    subscriptionPayload: { ...subscriptionPayload, addonSubscriptions: [], addonBalance: [] },
+    addonRows,
+  };
+}
+
+function checkoutRowLine(row = {}) {
+  const quantityPerDay = Math.max(1, toInt(row.quantityPerDay || row.purchasedDailyQty, 1));
+  const units = toInt(row.includedTotalQty, 0);
+  return {
+    units,
+    quantityPerDay,
+    days: Math.max(1, Math.round(units / quantityPerDay)),
+    unitPriceHalala: toInt(row.unitPlanPriceHalala || row.priceHalala, 0),
+    totalHalala: toInt(row.totalHalala, 0),
+  };
+}
+
+async function creditCheckoutAddonRowsToSubscription({
+  subscriptionId,
+  addonRows = [],
+  sourceKey,
+  runtime: runtimeOverrides = null,
+} = {}) {
+  if (!Array.isArray(addonRows) || !addonRows.length) return { credited: 0, alreadyApplied: 0 };
+  if (!clean(sourceKey)) throw createError("ADDON_CREDIT_SOURCE_REQUIRED", "A stable source key is required", 500);
+  const runtime = resolveRuntime(runtimeOverrides);
+  let subscription = await runtime.findSubscription(subscriptionId);
+  if (!subscription) throw createError("NOT_FOUND", "Subscription not found", 404);
+  let credited = 0;
+  let alreadyApplied = 0;
+  for (const row of addonRows) {
+    const addonPlanId = idOf(row.addonPlanId || row.addonId);
+    const line = checkoutRowLine(row);
+    if (!addonPlanId || line.units < 1) continue;
+    const plan = await runtime.findAddonPlan(addonPlanId);
+    if (!plan) throw createError("INVALID_ADDON_PLAN", "Add-on plan not found", 422, { addonPlanId });
+    const result = await applyPurchaseToSubscription({
+      runtime,
+      subscription,
+      plan,
+      line,
+      purchaseKey: `${clean(sourceKey)}:addon:${addonPlanId}`,
+    });
+    subscription = result.subscription;
+    if (result.alreadyApplied) alreadyApplied += 1;
+    else credited += 1;
+  }
+  return { credited, alreadyApplied, subscription };
+}
+
 function buildPurchaseResult({ payment, subscription, plan, line, idempotent }) {
   const buckets = findBucketsForPlan(subscription, plan._id);
   return {
@@ -891,6 +961,8 @@ async function purchaseDashboardAddonSubscription({
 }
 
 module.exports = {
+  creditCheckoutAddonRowsToSubscription,
+  splitCheckoutAddonRows,
   AUDIT_ACTION,
   PAYMENT_METHODS,
   PAYMENT_TYPE,

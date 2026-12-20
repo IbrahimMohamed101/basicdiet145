@@ -61,18 +61,13 @@ async function run(middleware, req) {
 const addonRow = { addonPlanId: "64b7f0000000000000000001", quantityPerDay: 1 };
 const premiumRow = { premiumKey: "large_salad", qty: 2 };
 
-test("create: add-ons with a package added to the current balance are refused", async () => {
+test("create: add-ons with a package added to the current balance go through (container wallet)", async () => {
   const result = await run(guardWith(), request({
     body: { subscriptionMode: "stack_into_current", addons: [addonRow] },
   }));
 
-  assert.equal(result.statusCode, 409);
-  assert.equal(result.body.status, false);
-  assert.equal(result.body.error.code, STACKING_CREATE_EXTRAS_CODE);
-  assert.equal(result.body.error.addons, 1);
-  assert.equal(result.body.error.premiumItems, 0);
-  assert.equal(result.body.messageAr, STACKING_CREATE_EXTRAS_MESSAGE_AR);
-  assert.equal(result.nextCalls.length, 0, "the request must not reach the route");
+  assert.equal(result.statusCode, null);
+  assert.deepEqual(result.nextCalls, [null]);
 });
 
 test("create: premium meals with a package added to the current balance are refused", async () => {
@@ -108,7 +103,14 @@ test("create: the guard reads the mode the form auto-selects for an active custo
     blocksStackedExtras(request({
       body: { subscriptionMode: "stack_into_current", addons: [addonRow] },
     })),
-    { addons: 1, premiumItems: 0 }
+    null,
+    "add-ons alone are credited to the container wallet"
+  );
+  assert.deepEqual(
+    blocksStackedExtras(request({
+      body: { subscriptionMode: "stack_into_current", premiumItems: [premiumRow] },
+    })),
+    { addons: 0, premiumItems: 1 }
   );
   assert.equal(
     blocksStackedExtras(request({ body: { subscriptionMode: "standalone", addons: [addonRow] } })),
@@ -134,10 +136,10 @@ test("create: a standalone package with add-ons still goes through", async () =>
   assert.deepEqual(result.nextCalls, [null]);
 });
 
-test("quote: the same combination is refused before the cashier collects money", async () => {
+test("quote: premium with a stacked package is refused before the cashier collects money", async () => {
   const result = await run(guardWith(), request({
     path: QUOTE_PATH,
-    body: { subscriptionMode: "stack_into_current", addons: [addonRow] },
+    body: { subscriptionMode: "stack_into_current", premiumItems: [premiumRow] },
   }));
 
   assert.equal(result.statusCode, 409);
