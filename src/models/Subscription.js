@@ -263,6 +263,7 @@ const AddonSubscriptionEntitlementSchema = new mongoose.Schema(
     quantityPerDay: { type: Number, min: 1, default: 1 },
     purchasedDailyQty: { type: Number, min: 1, default: 1 },
     includedTotalQty: { type: Number, min: 0, default: 0 },
+    durationDays: { type: Number, min: 1, default: null },
     unitPlanPriceHalala: { type: Number, min: 0, default: 0 },
     // Authoritative per-unit price for this entitlement — persisted at checkout
     // so validate/save can price correctly even when the live catalog is archived.

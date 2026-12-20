@@ -63,6 +63,7 @@ const DraftAddonSubscriptionSchema = new mongoose.Schema(
     quantityPerDay: { type: Number, min: 1, default: 1 },
     purchasedDailyQty: { type: Number, min: 1, default: 1 },
     includedTotalQty: { type: Number, min: 0, default: 0 },
+    durationDays: { type: Number, min: 1, default: null },
     unitPlanPriceHalala: { type: Number, min: 0, default: 0 },
     totalHalala: { type: Number, min: 0, default: 0 },
     unitPriceHalala: { type: Number, min: 0, default: 0 },

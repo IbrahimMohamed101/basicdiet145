@@ -24,6 +24,11 @@ const { getRestaurantBusinessDate } = require("../restaurantHoursService");
 const { resolveCanonicalPremiumIdentity, normalizePremiumItemKey } = require("../../utils/subscription/premiumIdentity");
 const { resolveSubscriptionPremiumUpgradePricing } = require("./premiumUpgradeConfigService");
 const {
+  normalizeAddonDurationDays,
+  loadAddonDurationPriceTable,
+  resolveAddonDurationPriceOrThrow,
+} = require("./addonDurationPricing");
+const {
   assertPremiumUpgradeLimit,
   buildPremiumUpgradeLimit,
   resolveTotalSubscriptionMealsFromQuote,
@@ -437,6 +442,7 @@ function normalizeCheckoutAddonSelectionShape(item, index = 0) {
     productIds,
     category,
     quantityPerDay,
+    durationDays: normalizeAddonDurationDays(raw, index),
     legacyId,
     sourceRequestShape,
     raw,
@@ -614,6 +620,7 @@ async function resolveCheckoutAddonSelectionsOrThrow(rawItems, { basePlanId } = 
         menuProductIds: planProductIds,
         category: planCategory,
         quantityPerDay: shape.quantityPerDay,
+        durationDays: shape.durationDays,
         sourceRequestShape: shape.sourceRequestShape,
         addonPlan,
         products: [],
@@ -649,6 +656,7 @@ async function resolveCheckoutAddonSelectionsOrThrow(rawItems, { basePlanId } = 
       menuProductIds: productIds,
       category: planCategory,
       quantityPerDay: shape.quantityPerDay,
+      durationDays: shape.durationDays,
       sourceRequestShape: shape.sourceRequestShape,
       addonPlan,
       products: productIds.map((productId) => productById.get(String(productId))),
@@ -657,7 +665,7 @@ async function resolveCheckoutAddonSelectionsOrThrow(rawItems, { basePlanId } = 
 
   const byPlanAndProducts = new Map();
   for (const row of normalizedRows) {
-    const key = `${row.addonPlanId}:${row.menuProductIds.join(",")}`;
+    const key = `${row.addonPlanId}:${row.menuProductIds.join(",")}:${row.durationDays || "plan"}`;
     const existing = byPlanAndProducts.get(key);
     if (existing) {
       existing.quantityPerDay += row.quantityPerDay;
@@ -1014,6 +1022,12 @@ async function resolveCheckoutQuoteOrThrow(
   const premiumById = new Map(premiumDocs.map((doc) => [String(doc._id), doc]));
   const addonById = new Map(addonDocs.map((doc) => [String(doc._id), doc]));
   const addonPlanPriceByAddonId = new Map(addonPlanPrices.map((p) => [String(p.addonPlanId), p]));
+  const customDurationAddonIds = addonItems
+    .filter((item) => item.durationDays && Number(item.durationDays) !== Number(plan.daysCount || 0))
+    .map((item) => item.id);
+  const addonDurationPriceTable = customDurationAddonIds.length
+    ? await loadAddonDurationPriceTable(customDurationAddonIds)
+    : new Map();
 
   let premiumTotalHalala = 0;
   const resolvedPremiumItems = [];
@@ -1154,7 +1168,15 @@ async function resolveCheckoutQuoteOrThrow(
     }
 
     let unit = resolveAddonUnitPriceHalala(doc);
-    if (doc.pricingMode === "base_plan_matrix" || doc.kind === "plan") {
+    const customDuration = resolveAddonDurationPriceOrThrow({
+      addonPlanId: doc._id,
+      durationDays: item.durationDays,
+      planDaysCount: plan.daysCount,
+      table: addonDurationPriceTable,
+    });
+    if (customDuration) {
+      unit = customDuration.unitPriceHalala;
+    } else if (doc.pricingMode === "base_plan_matrix" || doc.kind === "plan") {
       const matrixPrice = addonPlanPriceByAddonId.get(String(doc._id));
       if (matrixPrice) {
         unit = Number(matrixPrice.priceHalala);
@@ -1168,7 +1190,7 @@ async function resolveCheckoutQuoteOrThrow(
     assertSystemCurrencyOrThrow(doc.currency || SYSTEM_CURRENCY, `Addon plan ${item.id} currency`);
 
     const quantityPerDay = Math.max(1, Math.floor(Number(item.quantityPerDay || 1)));
-    const daysCount = Number(plan.daysCount || 0);
+    const daysCount = customDuration ? customDuration.durationDays : Number(plan.daysCount || 0);
     const includedTotalQty = daysCount * quantityPerDay;
     const lineTotal = resolveAddonChargeTotalHalala({
       unitPriceHalala: unit,
@@ -1327,6 +1349,7 @@ async function resolveCheckoutQuoteOrThrow(
       quantityPerDay: Number(item.quantityPerDay || item.qty || 1),
       purchasedDailyQty: Number(item.quantityPerDay || item.qty || 1),
       includedTotalQty: Number(item.includedTotalQty || 0),
+      durationDays: Number(item.durationDays || item.daysCount || 0) || null,
       unitPlanPriceHalala: Number(item.unitPlanPriceHalala || item.unitPriceHalala || 0),
       totalHalala: Number(item.totalHalala || 0),
       currency: item.currency || SYSTEM_CURRENCY,
