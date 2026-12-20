@@ -765,6 +765,23 @@ function splitCheckoutAddonRows(subscriptionPayload = {}) {
   };
 }
 
+// The stacked activation may also seed P3 add-on wallets from the checkout
+// draft's pinned snapshot (when premium is bought too). Once add-ons go to the
+// container wallet that seeding must see no add-ons, or they are credited twice.
+function withoutPinnedAddons(draft) {
+  if (!draft) return draft;
+  const base = typeof draft.toObject === "function" ? draft.toObject() : { ...draft };
+  const finalization = base.stackingFinalization;
+  const pinned = finalization && finalization.extraEntitlements;
+  return {
+    ...base,
+    addonSubscriptions: [],
+    stackingFinalization: pinned
+      ? { ...finalization, extraEntitlements: { ...pinned, addons: { subscriptions: [], balances: [] } } }
+      : finalization,
+  };
+}
+
 function checkoutRowLine(row = {}) {
   const quantityPerDay = Math.max(1, toInt(row.quantityPerDay || row.purchasedDailyQty, 1));
   const units = toInt(row.includedTotalQty, 0);
@@ -963,6 +980,7 @@ async function purchaseDashboardAddonSubscription({
 module.exports = {
   creditCheckoutAddonRowsToSubscription,
   splitCheckoutAddonRows,
+  withoutPinnedAddons,
   AUDIT_ACTION,
   PAYMENT_METHODS,
   PAYMENT_TYPE,

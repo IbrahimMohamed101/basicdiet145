@@ -205,12 +205,15 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
     );
   }
 
-  // Add-ons never go through the transactional P3 extra wallets: they are split
-  // off here and credited to the container's add-on wallet once the base meals
-  // are stacked, exactly like a first purchase or a dashboard add-on purchase.
-  const addonSplit = addonPurchaseService().splitCheckoutAddonRows(
-    activationPayload.subscriptionPayload
-  );
+  // Without a transaction (production: standalone Mongo) add-ons never go
+  // through the P3 extra wallets, which need a transaction at fulfillment. They
+  // are split off here and credited to the container's add-on wallet once the
+  // base meals are stacked, like a first purchase or a dashboard add-on
+  // purchase. With a transaction the P3 path keeps working as before.
+  const standaloneSaga = !hasActiveTransaction(session);
+  const addonSplit = standaloneSaga
+    ? addonPurchaseService().splitCheckoutAddonRows(activationPayload.subscriptionPayload)
+    : { subscriptionPayload: activationPayload.subscriptionPayload, addonRows: [] };
   const subscriptionPayload = addonSplit.subscriptionPayload;
   const addonRows = addonSplit.addonRows;
   const addonSourceKey = `stacking-checkout:${String(payment._id || draft._id)}`;
@@ -275,7 +278,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
         );
       }
       const activation = await runtime.activateStandalone({
-        draft,
+        draft: addonRows.length ? addonPurchaseService().withoutPinnedAddons(draft) : draft,
         payment: preparedPayment,
         subscriptionPayload,
         businessDate,
@@ -389,12 +392,6 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
       503
     );
   }
-
-  await runtime.creditAddonRows({
-    subscriptionId: activation.container._id,
-    addonRows,
-    sourceKey: addonSourceKey,
-  });
 
   return {
     outcome: "stacked_into_existing_container",

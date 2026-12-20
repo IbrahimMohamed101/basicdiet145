@@ -29,7 +29,7 @@ function addonRow(addonPlanId) {
 function standaloneFixture({ creditFails = false } = {}) {
   const userId = oid();
   const container = { _id: oid(), userId };
-  const draft = { _id: oid(), userId, status: "pending_payment" };
+  const draft = { _id: oid(), userId, status: "pending_payment", addonSubscriptions: [{ addonPlanId: "x" }] };
   const payment = { _id: oid(), userId, status: "paid" };
   const planId = String(oid());
   const calls = [];
@@ -47,6 +47,7 @@ function standaloneFixture({ creditFails = false } = {}) {
     prepareStandalonePayment: async () => payment,
     activateStandalone: async (args) => {
       calls.push("activate");
+      assert.deepEqual(args.draft.addonSubscriptions, []);
       assert.deepEqual(args.subscriptionPayload.addonSubscriptions, []);
       assert.deepEqual(args.subscriptionPayload.addonBalance, []);
       assert.equal(args.seedExtraWallets, false, "add-ons alone never need P3 extra wallets");
@@ -212,4 +213,26 @@ test("preflight: premium on a stacked checkout is still refused without the P3 r
     extraSelectionEnabledForUser: () => false,
   });
   await assert.rejects(wrapper("user-1", "premium", {}, "ar"), (err) => err.code === "STACKING_PURCHASE_EXTRAS_NOT_READY");
+});
+
+test("withoutPinnedAddons: the pinned P3 snapshot keeps premium and loses add-ons", () => {
+  const { withoutPinnedAddons } = require("../src/services/subscription/subscriptionDashboardAddonPurchaseService");
+  const draft = {
+    _id: "d1",
+    addonSubscriptions: [{ addonPlanId: "a" }],
+    stackingFinalization: {
+      mode: "dashboard_additive",
+      extraEntitlements: {
+        version: 1,
+        premium: [{ premiumKey: "salmon" }],
+        addons: { subscriptions: [{ addonPlanId: "a" }], balances: [{ addonPlanId: "a" }] },
+      },
+    },
+  };
+  const stripped = withoutPinnedAddons(draft);
+  assert.deepEqual(stripped.addonSubscriptions, []);
+  assert.deepEqual(stripped.stackingFinalization.extraEntitlements.addons, { subscriptions: [], balances: [] });
+  assert.equal(stripped.stackingFinalization.extraEntitlements.premium.length, 1);
+  assert.equal(stripped.stackingFinalization.mode, "dashboard_additive");
+  assert.equal(draft.addonSubscriptions.length, 1, "the original draft is not mutated");
 });
