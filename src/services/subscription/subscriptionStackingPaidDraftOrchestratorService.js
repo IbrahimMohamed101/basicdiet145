@@ -205,18 +205,18 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
     );
   }
 
-  // Without a transaction (production: standalone Mongo) add-ons never go
-  // through the P3 extra wallets, which need a transaction at fulfillment. They
-  // are split off here and credited to the container's add-on wallet once the
-  // base meals are stacked, like a first purchase or a dashboard add-on
-  // purchase. With a transaction the P3 path keeps working as before.
-  const standaloneSaga = !hasActiveTransaction(session);
-  const addonSplit = standaloneSaga
+  // Add-ons go to the container's add-on wallet, like a first purchase or a
+  // dashboard add-on purchase, with or without a transaction (inside the
+  // session when there is one). Only the explicit forced-P3 boundary (kept for
+  // its integration suite) still seeds P3 extra wallets.
+  const walletPath = runtime.forcePinnedExtrasActivation !== true;
+  const addonSplit = walletPath
     ? addonPurchaseService().splitCheckoutAddonRows(activationPayload.subscriptionPayload, { draft })
     : { subscriptionPayload: activationPayload.subscriptionPayload, addonRows: [] };
   const subscriptionPayload = addonSplit.subscriptionPayload;
   const addonRows = addonSplit.addonRows;
   const addonSourceKey = `stacking-checkout:${String(payment._id || draft._id)}`;
+  const activationDraft = addonRows.length ? addonPurchaseService().withoutPinnedAddons(draft) : draft;
   const paidExtrasPresent = hasPaidPurchaseExtras(subscriptionPayload);
   const usePinnedExtrasActivation = paidExtrasPresent && Boolean(
     runtime.forcePinnedExtrasActivation
@@ -278,7 +278,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
         );
       }
       const activation = await runtime.activateStandalone({
-        draft: addonRows.length ? addonPurchaseService().withoutPinnedAddons(draft) : draft,
+        draft: activationDraft,
         payment: preparedPayment,
         subscriptionPayload,
         businessDate,
@@ -347,7 +347,7 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
 
   assertTransactionalSession(session);
   const activation = await activateIntoContainer({
-    draft,
+    draft: activationDraft,
     payment,
     subscriptionPayload,
     businessDate,
@@ -393,6 +393,14 @@ async function applyPaidDraftToSubscriptionStackCoreTransactional({
       503
     );
   }
+
+  await runtime.creditAddonRows({
+    subscriptionId: activation.container._id,
+    addonRows,
+    sourceKey: addonSourceKey,
+    daysCount: draft.daysCount,
+    session,
+  });
 
   return {
     outcome: "stacked_into_existing_container",

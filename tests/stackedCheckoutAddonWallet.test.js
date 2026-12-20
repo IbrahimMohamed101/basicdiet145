@@ -255,3 +255,39 @@ test("credit: a row without includedTotalQty uses quantityPerDay x daysCount", a
   });
   assert.equal(state.sub.addonBalance[0].remainingQty, 7);
 });
+
+test("stacked checkout with a transaction: add-ons are credited inside the session, not seeded as P3", async () => {
+  const userId = oid();
+  const container = { _id: oid(), userId };
+  const draft = { _id: oid(), userId, daysCount: 7, addonSubscriptions: [{ addonPlanId: "x" }] };
+  const payment = { _id: oid(), userId, status: "paid" };
+  const session = { supportsTransactions: true, inTransaction: () => true };
+  const calls = [];
+  await applyPaidDraftToSubscriptionStackTransactional({
+    draft,
+    payment,
+    businessDate: "2026-12-20",
+    expectedParentSubscriptionId: container._id,
+    session,
+    runtime: {
+      buildActivationPayload: async () => ({
+        subscriptionPayload: { selectedMealsPerDay: 1, addonSubscriptions: [addonRow("p1")] },
+      }),
+      extraActivationEnabledForUser: () => false,
+      activateIntoContainer: async (args) => {
+        calls.push("activate");
+        assert.deepEqual(args.subscriptionPayload.addonSubscriptions, []);
+        assert.deepEqual(args.draft.addonSubscriptions, []);
+        return { outcome: "stacked_into_existing_container", container, purchaseBatch: { _id: oid() } };
+      },
+      materializeDays: async () => { calls.push("days"); return { requestedCount: 7 }; },
+      creditAddonRows: async (args) => {
+        calls.push("credit");
+        assert.equal(args.session, session);
+        assert.equal(args.addonRows.length, 1);
+        assert.equal(args.daysCount, 7);
+      },
+    },
+  });
+  assert.deepEqual(calls, ["activate", "days", "credit"]);
+});
