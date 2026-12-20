@@ -58,7 +58,10 @@ const {
   applyPaymentSideEffects,
 } = require("../src/services/paymentApplicationService");
 const {
-  applyPaidDraftToSubscriptionStackTransactional,
+  // This candidate exercises the P3 extra-wallet machinery end to end. The
+  // regular finalize path now credits add-ons to the container wallet, so the
+  // suite drives the explicit forced-P3 boundary that keeps that machinery.
+  applyPinnedExtrasPaidDraftToSubscriptionStackTransactional,
 } = require(
   "../src/services/subscription/subscriptionStackingPaidDraftOrchestratorService"
 );
@@ -346,7 +349,7 @@ async function finalizePayment(source, channel = "webhook") {
       {
         findDraftById: async () => draft,
         finalizeSubscriptionDraftPaymentFlow: () => (
-          applyPaidDraftToSubscriptionStackTransactional(serviceArgs)
+          applyPinnedExtrasPaidDraftToSubscriptionStackTransactional(serviceArgs)
         ),
       }
     );
