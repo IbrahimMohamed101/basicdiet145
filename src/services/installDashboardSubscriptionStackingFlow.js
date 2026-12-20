@@ -240,15 +240,17 @@ async function activateDashboardPurchaseIntoExistingContainer({
   // Without a transaction add-ons are credited to the container's add-on wallet
   // instead of P3 extra wallets on the stacked batch.
   const addonPurchase = require("./subscription/subscriptionDashboardAddonPurchaseService");
-  const { subscriptionPayload, addonRows } =
-    addonPurchase.splitCheckoutAddonRows(fullSubscriptionPayload);
   const draft = buildDashboardPurchaseDraft({
     userId,
     planId,
     contract,
-    subscriptionPayload,
+    subscriptionPayload: fullSubscriptionPayload,
     activeSubscriptionId: activeContainer._id,
   });
+  // The cashier contract carries add-ons on entitlementContract (pinned on the
+  // draft), not on the activation payload.
+  const { subscriptionPayload, addonRows } =
+    addonPurchase.splitCheckoutAddonRows(fullSubscriptionPayload, { draft });
   const payment = {
     status: "paid",
     userId,
@@ -307,6 +309,7 @@ async function activateDashboardPurchaseIntoExistingContainer({
       subscriptionId: result.container._id,
       addonRows,
       sourceKey: `dashboard-stack:${String(draft.dashboardPurchaseId)}`,
+      daysCount: draft.daysCount,
     });
     return result.container;
   } finally {

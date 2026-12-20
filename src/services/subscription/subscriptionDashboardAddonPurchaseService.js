@@ -750,10 +750,15 @@ async function finalizePurchase({ runtime, payment, subscription, line, plan, ac
 // document write as a dashboard purchase, instead of the transactional P3 extra
 // wallets. `sourceKey` must be stable per payment so a retried activation
 // credits each plan exactly once.
-function splitCheckoutAddonRows(subscriptionPayload = {}) {
-  const addonRows = Array.isArray(subscriptionPayload.addonSubscriptions)
+// Add-on rows can live on the activation payload (app checkout) or only on the
+// checkout draft, pinned from the contract's entitlementContract (dashboard
+// cashier). Read both, payload first, so no path seeds them elsewhere.
+function splitCheckoutAddonRows(subscriptionPayload = {}, { draft = null } = {}) {
+  const payloadRows = Array.isArray(subscriptionPayload.addonSubscriptions)
     ? subscriptionPayload.addonSubscriptions
     : [];
+  const draftRows = draft && Array.isArray(draft.addonSubscriptions) ? draft.addonSubscriptions : [];
+  const addonRows = payloadRows.length ? payloadRows : draftRows;
   const hasAddonBalance = Array.isArray(subscriptionPayload.addonBalance)
     && subscriptionPayload.addonBalance.length > 0;
   if (!addonRows.length && !hasAddonBalance) {
@@ -782,9 +787,10 @@ function withoutPinnedAddons(draft) {
   };
 }
 
-function checkoutRowLine(row = {}) {
+function checkoutRowLine(row = {}, { daysCount = 0 } = {}) {
   const quantityPerDay = Math.max(1, toInt(row.quantityPerDay || row.purchasedDailyQty, 1));
-  const units = toInt(row.includedTotalQty, 0);
+  const units = toInt(row.includedTotalQty, 0)
+    || quantityPerDay * toInt(row.daysCount || daysCount, 0);
   return {
     units,
     quantityPerDay,
@@ -798,6 +804,7 @@ async function creditCheckoutAddonRowsToSubscription({
   subscriptionId,
   addonRows = [],
   sourceKey,
+  daysCount = 0,
   runtime: runtimeOverrides = null,
 } = {}) {
   if (!Array.isArray(addonRows) || !addonRows.length) return { credited: 0, alreadyApplied: 0 };
@@ -809,7 +816,7 @@ async function creditCheckoutAddonRowsToSubscription({
   let alreadyApplied = 0;
   for (const row of addonRows) {
     const addonPlanId = idOf(row.addonPlanId || row.addonId);
-    const line = checkoutRowLine(row);
+    const line = checkoutRowLine(row, { daysCount });
     if (!addonPlanId || line.units < 1) continue;
     const plan = await runtime.findAddonPlan(addonPlanId);
     if (!plan) throw createError("INVALID_ADDON_PLAN", "Add-on plan not found", 422, { addonPlanId });
