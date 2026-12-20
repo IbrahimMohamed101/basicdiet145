@@ -75,7 +75,9 @@ function isSafeRequest(req = {}) {
   // Both deduction actions are now stacking-aware. Quick-day deduction is
   // explicitly batch-scoped, while manual deduction distributes the requested
   // balance across entitlement batches under the same lease/idempotency model.
-  return /\/dashboard\/subscriptions\/[a-f0-9]{24}\/(?:quick-day-deduction|manual-deduction)\/?$/i.test(path);
+  // Add-on purchase credits the container's add-on wallet with one idempotent
+  // document write and reserves nothing on container days.
+  return /\/dashboard\/subscriptions\/[a-f0-9]{24}\/(?:quick-day-deduction|manual-deduction|addon-purchases)\/?$/i.test(path);
 }
 
 function targetSubscriptionId(req = {}) {

@@ -200,3 +200,20 @@ test("a create for a customer who owns batches is not blocked by the old rule", 
   assert.equal(result.statusCode, null);
   assert.deepEqual(result.nextCalls, [null]);
 });
+
+test("a container's add-on purchase is allowed (container wallet)", async () => {
+  const result = await run(guardWith({ batch: { userId: "u1", containerSubscriptionId: "6b0c9695df8711a77392926c" } }), request({
+    path: "/api/dashboard/subscriptions/6b0c9695df8711a77392926c/addon-purchases",
+    body: { addonPlanId: "64b7f0000000000000000001", days: 7, quantityPerDay: 1 },
+  }));
+  assert.equal(result.statusCode, null);
+  assert.deepEqual(result.nextCalls, [null]);
+});
+
+test("other container mutations are still blocked", async () => {
+  const result = await run(guardWith({ batch: { userId: "u1", containerSubscriptionId: "6b0c9695df8711a77392926c" } }), request({
+    path: "/api/dashboard/subscriptions/6b0c9695df8711a77392926c/freeze",
+    body: {},
+  }));
+  assert.equal(result.statusCode, 503);
+});
