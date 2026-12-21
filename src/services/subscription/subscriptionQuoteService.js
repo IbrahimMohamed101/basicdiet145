@@ -24,6 +24,7 @@ const { getRestaurantBusinessDate } = require("../restaurantHoursService");
 const { resolveCanonicalPremiumIdentity, normalizePremiumItemKey } = require("../../utils/subscription/premiumIdentity");
 const { resolveSubscriptionPremiumUpgradePricing } = require("./premiumUpgradeConfigService");
 const {
+  stripAddonDurationsUnlessAllowed,
   normalizeAddonDurationDays,
   loadAddonDurationPriceTable,
   resolveAddonDurationPriceOrThrow,
@@ -900,8 +901,10 @@ async function resolveCheckoutQuoteOrThrow(
     userId = null,
     useDashboardDisplayedPlanPrice = false,
     allowSameDayDeliveryStart = false,
+    allowAddonDuration = false,
   } = {}
 ) {
+  payload = stripAddonDurationsUnlessAllowed(payload, allowAddonDuration);
   const planId = payload && payload.planId;
   try {
     validateObjectId(planId, "planId");

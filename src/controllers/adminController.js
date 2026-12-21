@@ -2087,6 +2087,8 @@ async function createSubscriptionAdmin(req, res, nextOrRuntimeOverrides = null, 
       lang,
       useDashboardDisplayedPlanPrice: true,
       allowSameDayDeliveryStart: true,
+      // Independent add-on length is a dashboard-only feature.
+      allowAddonDuration: true,
       useGenericPremiumWallet:
         isPhase1CanonicalAdminCreateEnabled()
         && isPhase2GenericPremiumWalletEnabled(),
@@ -2354,6 +2356,8 @@ async function quoteSubscriptionAdmin(req, res, nextOrRuntimeOverrides = null, e
       allowMissingDeliveryAddress: true,
       useDashboardDisplayedPlanPrice: true,
       allowSameDayDeliveryStart: true,
+      // Independent add-on length is a dashboard-only feature.
+      allowAddonDuration: true,
       useGenericPremiumWallet:
         isPhase1CanonicalAdminCreateEnabled()
         && isPhase2GenericPremiumWalletEnabled(),
