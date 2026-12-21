@@ -85,7 +85,7 @@ async function verifyAndRecordPaidSubscriptionPayment({
     paidAt: payment.paidAt || new Date(attempt.updated_at || attempt.created_at || Date.now()),
     "metadata.providerVerification": { source: "moyasar_api", invoiceId: invoice.id,
       paymentId: reference, verifiedAt },
-  } }, { new: true });
+  } }, { returnDocument: "after" });
   if (!recorded) throw Object.assign(new Error("Payment changed; retry provider verification"), {
     code: "PAYMENT_VERIFICATION_CONFLICT", status: 409,
   });

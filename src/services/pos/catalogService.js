@@ -69,7 +69,7 @@ async function seedPosStagingCatalog() {
       const stagedDraft = await PosCatalog.findOneAndUpdate(
         { _id: CATALOG_ID, revision: 1, draft: null },
         { $set: { draft }, $inc: { revision: 1 } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (stagedDraft) {
         console.info("[pos-staging] Review-only public menu draft prepared: 12 inactive products, no prices or personal records");
@@ -100,7 +100,7 @@ async function saveDraft(revision, draft, actor = null) {
   return PosCatalog.findOneAndUpdate({ _id: CATALOG_ID, revision }, {
     $set: { draft, draftSavedBy: actor, draftSavedAt: new Date() },
     $inc: { revision: 1 },
-  }, { new: true }).lean();
+  }, { returnDocument: "after" }).lean();
 }
 
 async function publishDraft(revision, actor = null) {
@@ -134,7 +134,7 @@ async function publishDraft(revision, actor = null) {
             publishedRevision: nextRevision, publishedBy: actor, publishedAt: nextPublishedAt },
           $inc: { revision: 1 },
         },
-        { session, new: true }
+        { session, returnDocument: "after" }
       ).lean();
       if (!updated) return;
       if (previous) await PosCatalogRevision.updateOne(

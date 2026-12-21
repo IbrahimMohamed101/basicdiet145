@@ -1,5 +1,5 @@
 "use strict";
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const EVENTS = [
   "lp_view", "lp_section_view", "lp_cta_click", "lp_store_click",

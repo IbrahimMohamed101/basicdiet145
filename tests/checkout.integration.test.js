@@ -266,7 +266,7 @@ async function seedBuilderCatalog() {
         publishedAt: new Date(),
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 
   premiumLargeSaladProduct = await MenuProduct.findOneAndUpdate(
@@ -289,7 +289,7 @@ async function seedBuilderCatalog() {
         publishedAt: new Date(),
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 
   await PremiumUpgradeConfig.findOneAndUpdate(
@@ -315,7 +315,7 @@ async function seedBuilderCatalog() {
         },
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
   
   testZone = await Zone.findOne({ name: { $regex: /test/i } });
@@ -346,7 +346,7 @@ async function seedBuilderCatalog() {
   await Setting.findOneAndUpdate(
     { key: 'delivery_windows' },
     { $set: { key: 'delivery_windows', value: [TEST_DELIVERY_WINDOW, '12:00 - 15:00'] } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
   
   const premiumProteins = await BuilderProtein.find({ isPremium: true }).lean();

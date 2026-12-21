@@ -149,7 +149,7 @@ function defaultRuntime() {
               metadata: payload.metadata || existing.metadata || null,
             },
           },
-          { new: true, session }
+          { returnDocument: "after", session }
         );
         if (!existing) {
           throw compensationError(
@@ -200,7 +200,7 @@ function defaultRuntime() {
       return SubscriptionEntitlementCompensation.findOneAndUpdate(
         { _id: token._id, state: "active" },
         { $set: { state: "revoked", revokedAt: now } },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     updateBatchCompensation({ batch, baseValidityEndDate, compensationDays, validityEndDate, session }) {
@@ -221,7 +221,7 @@ function defaultRuntime() {
             compensationRevision: 1,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     upsertExtensionDays({ entries, session }) {

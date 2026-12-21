@@ -111,7 +111,7 @@ async function acquireDayMutationLock({
     const lock = await SubscriptionDayMutationLock.findOneAndUpdate(
       filter,
       update,
-      { new: true, upsert: !current, setDefaultsOnInsert: true }
+      { returnDocument: "after", upsert: !current, setDefaultsOnInsert: true }
     );
     if (!lock) {
       throw serviceError("DAY_MUTATION_IN_PROGRESS", "Another mutation acquired the day lock first", 409);
@@ -134,7 +134,7 @@ async function renewDayMutationLock({ subscriptionDayId, token, leaseMs = DEFAUL
       releasedAt: null,
     },
     { $set: { leaseExpiresAt: leaseDate(now, leaseMs) } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!lock) {
     throw serviceError("DAY_MUTATION_LOCK_LOST", "The append operation no longer owns the day mutation lock", 409);

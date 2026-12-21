@@ -234,7 +234,7 @@ function buildDeductionAtomicMutation({ subscription, counts }) {
 
 async function deductAtomically({ subscription, counts, session }) {
   const { filter, update, arrayFilters } = buildDeductionAtomicMutation({ subscription, counts });
-  const options = { new: true, session };
+  const options = { returnDocument: "after", session };
   if (arrayFilters.length > 0) {
     options.arrayFilters = arrayFilters;
   }

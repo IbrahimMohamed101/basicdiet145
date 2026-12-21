@@ -308,7 +308,7 @@ async function cancelSubscriptionDomain({
           ...replacementSet,
         },
       },
-      { session, new: true }
+      { session, returnDocument: "after" }
     );
 
     if (!updatedSub && creditsToForfeit > 0) {
@@ -325,7 +325,7 @@ async function cancelSubscriptionDomain({
           canceledAt,
           replacementSet
         ),
-        { session, new: true }
+        { session, returnDocument: "after" }
       );
     }
 

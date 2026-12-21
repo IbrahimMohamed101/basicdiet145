@@ -101,14 +101,14 @@ async function assertAppliedOnce(f) {
 test("regression evidence: the old draft filter rolled back the paid update with activation", async () => {
   const f = await fixture({ failed: true });
   await assert.rejects(runMongoTransactionWithRetry(async session => {
-    const payment = await Payment.findOneAndUpdate({ _id: f.payment._id }, { $set: { status: "paid", applied: true } }, { new: true, session });
+    const payment = await Payment.findOneAndUpdate({ _id: f.payment._id }, { $set: { status: "paid", applied: true } }, { returnDocument: "after", session });
     const draft = await Draft.findById(f.draftId).session(session);
     const { subscriptionPayload } = await buildCanonicalSubscriptionActivationPayload({ draft });
     await activatePaidDraftIntoExistingContainerTransactional({ draft, payment, subscriptionPayload,
       businessDate: new Date().toISOString().slice(0, 10), expectedParentSubscriptionId: f.parent._id, session,
       runtime: { updateDraftCompleted: ({ draftId, session: activeSession }) => Draft.findOneAndUpdate({
         _id: draftId, status: { $in: ["pending_payment", "completed"] },
-      }, { $set: { status: "completed" } }, { new: true, session: activeSession }) },
+      }, { $set: { status: "completed" } }, { returnDocument: "after", session: activeSession }) },
     });
   }), { code: "STACKING_DRAFT_COMPLETION_CONFLICT" });
   assert.equal((await Payment.findById(f.payment._id)).status, "failed");

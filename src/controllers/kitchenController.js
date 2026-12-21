@@ -119,7 +119,7 @@ async function issuePickupCode(day, { session } = {}) {
         pickupNoShowAt: null,
       },
     },
-    { new: true, session }
+    { returnDocument: "after", session }
   );
 
   if (updatedDay) {
@@ -413,7 +413,7 @@ async function assignMeals(req, res) {
       day = await SubscriptionDay.findOneAndUpdate(
         { _id: existingDay._id, status: "open" },
         { $set: { selections, premiumSelections, assignedByKitchen: true } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
       if (!day) {
         await session.abortTransaction();

@@ -2784,7 +2784,7 @@ async function updatePlan(req, res) {
     const updated = await Plan.findByIdAndUpdate(
       id,
       { $set: normalizedPayload, $unset: LEGACY_PLAN_FIELDS_TO_UNSET },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!updated) {
@@ -2817,7 +2817,7 @@ async function deletePlan(req, res) {
   const plan = await Plan.findByIdAndUpdate(
     id,
     { $set: { isActive: false, isDeleted: true, deletedAt: new Date() } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!plan) {
     return errorResponse(res, 404, "NOT_FOUND", "Plan not found");
@@ -2878,7 +2878,7 @@ async function updatePlanSortOrder(req, res) {
 
   try {
     const sortOrder = normalizeSortOrder(req.body && req.body.sortOrder, "sortOrder");
-    const updated = await Plan.findByIdAndUpdate(id, { sortOrder }, { new: true, runValidators: true });
+    const updated = await Plan.findByIdAndUpdate(id, { sortOrder }, { returnDocument: "after", runValidators: true });
     if (!updated) {
       return errorResponse(res, 404, "NOT_FOUND", "Plan not found");
     }
@@ -5708,7 +5708,7 @@ async function applyAdminPaymentSideEffects({ payment, session }) {
     const updatedDay = await SubscriptionDay.findOneAndUpdate(
       { subscriptionId: metadata.subscriptionId, date: metadata.date, status: "open" },
       { $addToSet: { addonsOneTime: metadata.addonId } },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (updatedDay) {
       return { applied: true, dayId: String(updatedDay._id) };
@@ -6020,7 +6020,7 @@ async function verifyPaymentAdmin(req, res, runtimeOverrides = null) {
       const claimedPayment = await Payment.findOneAndUpdate(
         { _id: paymentInSession._id, applied: false },
         { $set: { applied: true, status: "paid" } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
 
       if (claimedPayment) {

@@ -112,7 +112,7 @@ async function upsertSetting(key, value) {
   await Setting.findOneAndUpdate(
     { key },
     { $set: { value, description: `${TEST_PREFIX} setting` } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 }
 

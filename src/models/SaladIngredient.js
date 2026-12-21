@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const { SALAD_INGREDIENT_GROUP_KEYS } = require("../config/mealPlannerContract");
 
 const SaladIngredientSchema = new mongoose.Schema(

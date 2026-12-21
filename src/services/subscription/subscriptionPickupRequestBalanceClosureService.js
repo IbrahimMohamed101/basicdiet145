@@ -170,7 +170,7 @@ async function reserveSubscriptionMealsForPickupRequest({
           baseAllocationMode: allocationMode,
         },
       },
-      withOptionalSession({ new: true }, session)
+      withOptionalSession({ returnDocument: "after" }, session)
     );
   } catch (err) {
     await cleanupReservationAttempt({
@@ -299,7 +299,7 @@ async function releaseReservedPickupMeals(input = {}) {
         baseAllocationMode: releaseResult.mode,
       },
     },
-    withOptionalSession({ new: true }, session)
+    withOptionalSession({ returnDocument: "after" }, session)
   );
 
   if (!updated) {

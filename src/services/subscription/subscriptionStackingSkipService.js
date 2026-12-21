@@ -202,14 +202,14 @@ function defaultRuntime() {
           ],
         },
         { $inc: { skipDaysUsed: 1 } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     decrementSkipUsage({ subscription, session }) {
       return Subscription.findOneAndUpdate(
         { _id: subscription._id, status: "active", skipDaysUsed: { $gte: 1 } },
         { $inc: { skipDaysUsed: -1 } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     createSkippedDay({ subscriptionId, date, session }) {
@@ -237,7 +237,7 @@ function defaultRuntime() {
             canonicalDayActionType: "skip",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     markDayOpen({ day, session }) {
@@ -252,7 +252,7 @@ function defaultRuntime() {
           },
           $unset: { canonicalDayActionType: 1 },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
   };

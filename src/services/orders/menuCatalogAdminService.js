@@ -2778,7 +2778,7 @@ function createMenuCatalogAdminService(deps) {
     const updated = await ProductGroupOption.findOneAndUpdate(
       { productId, groupId, optionId },
       { $set: payload },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     if (!updated) throw new MenuNotFoundError("Product group option relation not found during update");

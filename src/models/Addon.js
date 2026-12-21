@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const {
   normalizeSubscriptionAddonCategory,
 } = require("../services/subscription/subscriptionAddonPolicyService");
@@ -111,7 +111,7 @@ const AddonSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-AddonSchema.pre("validate", function syncBillingModeAndKind(next) {
+AddonSchema.pre("validate", function syncBillingModeAndKind() {
   const normalizedCategory = normalizeSubscriptionAddonCategory(this.category);
   if (!normalizedCategory) {
     this.invalidate("category", "category must be a non-empty normalized key");
@@ -163,7 +163,6 @@ AddonSchema.pre("validate", function syncBillingModeAndKind(next) {
     this.billingUnit = "meal";
   }
 
-  next();
 });
 
 AddonSchema.index(

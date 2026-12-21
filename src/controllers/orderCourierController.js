@@ -153,7 +153,7 @@ async function markArrivingSoon(req, res) {
           arrivingSoonReminderSentAt: reminderSentAt,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     const targetDelivery = delivery || existingDelivery;

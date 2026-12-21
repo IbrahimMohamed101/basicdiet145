@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("./config/mongooseCompat");
 const { isMaintenanceMode } = require("./middleware/maintenanceMode");
 const { ensurePaymentIndexes } = require("./services/paymentIndexService");
 const {

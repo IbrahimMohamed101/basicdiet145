@@ -167,7 +167,7 @@ async function normalizeAutomaticDefaultNames({ dayId } = {}) {
   const updated = await SubscriptionDay.findOneAndUpdate(
     filter,
     { $set: { addonSelections: nextSelections } },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (!updated) {
     const err = new Error("Subscription day changed while normalizing daily add-on labels");

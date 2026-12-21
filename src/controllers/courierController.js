@@ -230,7 +230,7 @@ async function markArrivingSoon(req, res) {
         status: { $nin: ["delivered", "canceled"] },
       },
       { $set: { arrivingSoonReminderSentAt: reminderSentAt } },
-      { new: true }
+      { returnDocument: "after" }
     );
     const targetDelivery = updated || delivery;
     const sub = await Subscription.findById(targetDelivery.subscriptionId).lean();

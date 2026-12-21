@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const EntitlementSlotSchema = new mongoose.Schema(
   {
@@ -72,7 +72,7 @@ const SubscriptionEntitlementDayBlueprintSchema = new mongoose.Schema(
   }
 );
 
-SubscriptionEntitlementDayBlueprintSchema.pre("validate", function validateBlueprint(next) {
+SubscriptionEntitlementDayBlueprintSchema.pre("validate", function validateBlueprint() {
   const slots = Array.isArray(this.slots) ? this.slots : [];
   if (slots.length !== Number(this.requiredSlotCount || 0)) {
     this.invalidate("requiredSlotCount", "requiredSlotCount must match slots length");
@@ -93,7 +93,6 @@ SubscriptionEntitlementDayBlueprintSchema.pre("validate", function validateBluep
     this.invalidate("slots", "slotIndex values must be contiguous and ordered from 1");
   }
 
-  next();
 });
 
 SubscriptionEntitlementDayBlueprintSchema.index(

@@ -237,7 +237,7 @@ async function applyOptionMealMetadata({
   const after = await MenuOption.findByIdAndUpdate(
     optionId,
     { $set: prepared.patch },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   ).lean();
 
   await writeMetadataAudit({ before, after, actor, action });

@@ -311,7 +311,7 @@ async function acknowledgeAlert({ id, actorId, actorRole, note, now = new Date()
         acknowledgedNote: text,
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (!updated) {
     const exists = await MealLedgerAlert.exists({ _id: id });

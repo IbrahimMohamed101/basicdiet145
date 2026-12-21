@@ -1,5 +1,5 @@
 "use strict";
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const schema = new mongoose.Schema({
   event: { type: String, required: true, immutable: true },
   invoiceId: { type: mongoose.Schema.Types.ObjectId, default: null, immutable: true },

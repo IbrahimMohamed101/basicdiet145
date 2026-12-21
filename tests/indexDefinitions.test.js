@@ -73,7 +73,9 @@ function runTests() {
     if (!found) {
         throw new Error('Index { entityType: 1, createdAt: -1 } not found in ActivityLog');
     }
-    const idx = ActivityLog.schema.indexes().find(i => i[0].entityType === 1 && i[0].createdAt === -1);
+    // Match the exact key set: { entityType, entityId, createdAt } also has these two keys.
+    // (Mongoose 8 defaulted every index to background: true; Mongoose 9 does not.)
+    const idx = ActivityLog.schema.indexes().find(i => i[0].entityType === 1 && i[0].createdAt === -1 && Object.keys(i[0]).length === 2);
     if (!idx[1] || idx[1].background !== true) {
         throw new Error('ActivityLog typed history index missing background: true');
     }

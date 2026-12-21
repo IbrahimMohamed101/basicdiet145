@@ -192,7 +192,7 @@ function previousWasConfirmed(operation) {
 async function markOperation(operationId, set, { incrementAttempt = false } = {}) {
   const update = { $set: set };
   if (incrementAttempt) update.$inc = { attemptCount: 1 };
-  return SubscriptionDayAppendOperation.findByIdAndUpdate(operationId, update, { new: true });
+  return SubscriptionDayAppendOperation.findByIdAndUpdate(operationId, update, { returnDocument: "after" });
 }
 
 async function releaseOperationLease(operation, { status, active = false, extra = {} } = {}) {
@@ -286,7 +286,7 @@ async function acquireOperation({ args, subscription, day, requestPayload }) {
           },
           $inc: { attemptCount: 1 },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (!operation) throw serviceError("APPEND_IN_PROGRESS", "Another append retry acquired the operation first", 409);
       return operation;
@@ -306,7 +306,7 @@ async function acquireOperation({ args, subscription, day, requestPayload }) {
           },
           $inc: { attemptCount: 1 },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
     }
 
@@ -321,7 +321,7 @@ async function acquireOperation({ args, subscription, day, requestPayload }) {
         },
         $inc: { attemptCount: 1 },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
   }
 
@@ -424,7 +424,7 @@ async function setPlannerDraftForMutation(day, operation) {
       status: "open",
     },
     { $set: { plannerState: "draft", planningState: "draft" } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!updated) throw serviceError("DAY_CHANGED", "The day changed before the append mutation could start", 409);
   return updated;
@@ -454,7 +454,7 @@ async function restorePlannerProjection({
   const result = await SubscriptionDay.findOneAndUpdate(
     { _id: dayId, plannerRevisionHash: clean(expectedRevision), status: "open" },
     { $set: set },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!result) throw serviceError("DAY_CHANGED", "The day changed before its planner state could be restored", 409);
   return result;

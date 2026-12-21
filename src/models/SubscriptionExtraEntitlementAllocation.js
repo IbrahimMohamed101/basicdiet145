@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const EXTRA_ALLOCATION_STATES = Object.freeze([
   "reserved",
@@ -136,7 +136,7 @@ const SubscriptionExtraEntitlementAllocationSchema = new mongoose.Schema(
   }
 );
 
-SubscriptionExtraEntitlementAllocationSchema.pre("validate", function validateAllocation(next) {
+SubscriptionExtraEntitlementAllocationSchema.pre("validate", function validateAllocation() {
   if (this.fundingSequence > this.fundingAllocationCount) {
     this.invalidate(
       "fundingSequence",
@@ -167,7 +167,6 @@ SubscriptionExtraEntitlementAllocationSchema.pre("validate", function validateAl
   if (this.state === "released" && (!this.releasedAt || this.consumedAt)) {
     this.invalidate("state", "released allocation requires only releasedAt");
   }
-  next();
 });
 
 SubscriptionExtraEntitlementAllocationSchema.index(

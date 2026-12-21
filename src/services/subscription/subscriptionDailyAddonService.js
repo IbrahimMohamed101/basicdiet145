@@ -285,7 +285,7 @@ async function reserveBalanceAllocation({ subscriptionId, bucketId, allocationKe
       },
       $addToSet: { "addonBalance.$.reservationKeys": allocationKey },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (updated) return { reserved: true, idempotent: false };
@@ -318,7 +318,7 @@ async function consumeBalanceAllocation({ subscriptionId, bucketId, allocationKe
       $pull: { "addonBalance.$.reservationKeys": allocationKey },
       $addToSet: { "addonBalance.$.consumedAllocationKeys": allocationKey },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (updated) return { consumed: true, idempotent: false };
@@ -347,7 +347,7 @@ async function releaseBalanceAllocation({ subscriptionId, bucketId, allocationKe
       },
       $pull: { "addonBalance.$.reservationKeys": allocationKey },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (updated) return { released: true, idempotent: false };
@@ -380,7 +380,7 @@ async function releaseExplicitConsumedSelection({ subscriptionId, bucketId, rele
       },
       $addToSet: { "addonBalance.$.releasedAllocationKeys": releaseKey },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (updated) return { released: true, idempotent: false };
   const bucket = await readBucket(subscriptionId, bucketId);
@@ -458,7 +458,7 @@ async function reserveDailySelection({ subscription, day, selection }) {
       "addonSelections.dailyAllocationKey": { $ne: selection.dailyAllocationKey },
     },
     { $push: { addonSelections: selection } },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   if (!dayUpdate) {

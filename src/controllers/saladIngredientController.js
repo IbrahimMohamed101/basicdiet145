@@ -133,7 +133,7 @@ async function updateIngredient(req, res) {
     if (maxQuantity !== undefined) update.maxQuantity = maxQuantity === null ? undefined : Number(maxQuantity);
     if (isActive !== undefined) update.isActive = Boolean(isActive);
 
-    const ingredient = await SaladIngredient.findByIdAndUpdate(id, update, { new: true });
+    const ingredient = await SaladIngredient.findByIdAndUpdate(id, update, { returnDocument: "after" });
     if (!ingredient) {
       return errorResponse(res, 404, "NOT_FOUND", "Ingredient not found");
     }

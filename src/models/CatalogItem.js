@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const { generateUniqueKey } = require("../services/catalog/catalogKeyUiHelpers");
 
 const LocalizedStringSchema = new mongoose.Schema(
@@ -60,7 +60,7 @@ const CatalogItemSchema = new mongoose.Schema(
 
 CatalogItemSchema.index({ itemKind: 1, isActive: 1, isAvailable: 1 });
 
-CatalogItemSchema.pre("validate", async function catalogItemValidate(next) {
+CatalogItemSchema.pre("validate", async function catalogItemValidate() {
   try {
     if (this.isNew && !this.key) {
       this.key = await generateUniqueKey({
@@ -70,21 +70,19 @@ CatalogItemSchema.pre("validate", async function catalogItemValidate(next) {
       });
     }
   } catch (err) {
-    return next(err);
+    throw err;
   }
   if (!this.nameI18n || (!this.nameI18n.ar && !this.nameI18n.en)) {
     this.invalidate("nameI18n", "At least one localized name is required");
   }
-  return next();
 });
 
-CatalogItemSchema.pre("save", function catalogItemSave(next) {
+CatalogItemSchema.pre("save", function catalogItemSave() {
   if (!this.isNew && this.isModified("key")) {
     const err = new Error("key is immutable");
     err.code = "IMMUTABLE_KEY";
-    return next(err);
+    throw err;
   }
-  return next();
 });
 
 module.exports = mongoose.model("CatalogItem", CatalogItemSchema);

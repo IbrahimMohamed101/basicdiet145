@@ -192,7 +192,7 @@ async function claimLinkedDayAllocations({
       },
       { $set: { "baseMealAllocations.$[allocation].pickupRequestId": pickupRequest._id } },
       withOptionalSession({
-        new: true,
+        returnDocument: "after",
         arrayFilters: [{
           "allocation.allocationKey": allocationKey,
           "allocation.state": "reserved",
@@ -387,7 +387,7 @@ async function reserveSubscriptionMealsForPickupRequest({
             : "standalone",
         },
       },
-      withOptionalSession({ new: true }, session)
+      withOptionalSession({ returnDocument: "after" }, session)
     );
   } catch (err) {
     await cleanupReservationAttempt({
@@ -465,7 +465,7 @@ async function consumeReservedPickupMeals({
       creditsReleasedAt: null,
     },
     { $set: { creditsConsumedAt: now } },
-    withOptionalSession({ new: true }, session)
+    withOptionalSession({ returnDocument: "after" }, session)
   );
 
   if (updatedPickupRequest) {
@@ -545,7 +545,7 @@ async function releaseReservedPickupMeals({
       creditsReleasedAt: null,
     },
     { $set: { creditsReleasedAt: now } },
-    withOptionalSession({ new: true }, session)
+    withOptionalSession({ returnDocument: "after" }, session)
   );
 
   if (!releasedPickupRequest) {

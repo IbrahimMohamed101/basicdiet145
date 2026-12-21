@@ -406,7 +406,7 @@ async function claimLinkedDayAllocations({
       },
       { $set: { "baseMealAllocations.$[allocation].pickupRequestId": pickupRequest._id } },
       withOptionalSession({
-        new: true,
+        returnDocument: "after",
         arrayFilters: [{
           "allocation.allocationKey": allocationKey,
           "allocation.state": "reserved",

@@ -335,7 +335,7 @@ async function executeCustomerAccountMerge({ sourceId, payload, actorId, actorRo
         $set: { state: "completed", completedAt: now, lastError: null },
         $addToSet: { completedSteps: "completed" },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     return { operation: operation.toObject(), preview, replayed: false };
   } catch (error) {

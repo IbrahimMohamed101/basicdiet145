@@ -615,7 +615,7 @@ async function updateBuilderPremiumMealSortOrder(req, res) {
     const row = await BuilderProtein.findOneAndUpdate(
       { _id: id, isPremium: true },
       { sortOrder },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!row) {
       return errorResponse(res, 404, "NOT_FOUND", "Premium meal not found");

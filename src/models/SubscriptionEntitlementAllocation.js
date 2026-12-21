@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const ALLOCATION_STATES = Object.freeze([
   "reserved",
@@ -75,7 +75,7 @@ const SubscriptionEntitlementAllocationSchema = new mongoose.Schema(
   }
 );
 
-SubscriptionEntitlementAllocationSchema.pre("validate", function validateAllocation(next) {
+SubscriptionEntitlementAllocationSchema.pre("validate", function validateAllocation() {
   const transitionTimestampField = `${this.state}At`;
   if (!this[transitionTimestampField]) {
     this[transitionTimestampField] = new Date();
@@ -98,7 +98,6 @@ SubscriptionEntitlementAllocationSchema.pre("validate", function validateAllocat
     this.invalidate("state", "reserved allocation cannot contain terminal timestamps");
   }
 
-  next();
 });
 
 SubscriptionEntitlementAllocationSchema.index(

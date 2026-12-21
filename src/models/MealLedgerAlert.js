@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const ALERT_STATUSES = Object.freeze(["open", "acknowledged", "resolved"]);
 const ALERT_SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);

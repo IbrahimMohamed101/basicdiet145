@@ -361,7 +361,7 @@ async function grantCustomerMealCompensation({ id, payload, actorId, actorRole }
         },
         $push: { adminMealCompensations: compensation },
       },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     if (!updated) continue;
@@ -471,7 +471,7 @@ async function compareAndSetDocument(Model, row, values, extraFilter = {}) {
   return Model.findOneAndUpdate(
     filter,
     buildSetUnsetMutation(values),
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   ).lean();
 }
 

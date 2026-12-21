@@ -124,7 +124,7 @@ async function updateZoneAdmin(req, res) {
   try {
     validateObjectId(id, "id");
     const payload = validateZonePayloadOrThrow(req.body || {});
-    const row = await Zone.findByIdAndUpdate(id, { $set: payload }, { new: true, runValidators: true });
+    const row = await Zone.findByIdAndUpdate(id, { $set: payload }, { returnDocument: "after", runValidators: true });
     if (!row) return errorResponse(res, 404, "NOT_FOUND", "Zone not found");
     await writeZoneActivityLogSafely(req, row, "zone_updated_by_admin", {
       deliveryFeeHalala: row.deliveryFeeHalala,
@@ -159,7 +159,7 @@ async function deleteZoneAdmin(req, res) {
   } catch (err) {
     return errorResponse(res, err.status, err.code, err.message);
   }
-  const row = await Zone.findByIdAndUpdate(id, { $set: { isActive: false } }, { new: true });
+  const row = await Zone.findByIdAndUpdate(id, { $set: { isActive: false } }, { returnDocument: "after" });
   if (!row) return errorResponse(res, 404, "NOT_FOUND", "Zone not found");
   await writeZoneActivityLogSafely(req, row, "zone_soft_deleted_by_admin", { isActive: false });
   return res.status(200).json({ status: true, data: { id: row.id, isActive: row.isActive } });

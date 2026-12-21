@@ -118,7 +118,7 @@ router.put("/:date", handle(async (req, res) => {
   const closing = await DailyCashClosing.findOneAndUpdate(
     { businessDate: date, status: "draft" },
     { $set: { ...payload, updatedBy: actor }, $push: { history: { actor, action: "edit" } } },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
   if (closing) return res.json({ status: true, data: await closingService.buildClosingView(closing.toObject(), date) });
   if (await DailyCashClosing.exists({ businessDate: date }))
@@ -151,7 +151,7 @@ router.post("/:date/submit", handle(async (req, res) => {
     { _id: existing._id, status: "draft", updatedAt: existing.updatedAt },
     { $set: { status: "submitted", snapshot, submittedBy: req.dashboardUserId, submittedAt: new Date() },
       $push: { history: { actor: req.dashboardUserId, action: "submit", reason: inputs.discrepancyReason } } },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (!closing) throw fail(409, "CLOSING_CHANGED", "Closing changed. Refresh and submit again.");
   res.json({ status: true, data: await closingService.buildClosingView(closing, date) });
@@ -171,7 +171,7 @@ router.post("/:date/return", dashboardRoleMiddleware(["admin"]), handle(async (r
     { $set: { status: "draft", snapshot: null, updatedBy: req.dashboardUserId },
       $push: { history: { actor: req.dashboardUserId, action: "return", reason, at },
         returnedSnapshots: { actor: req.dashboardUserId, reason, at, snapshot: current.snapshot } } },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   ).lean();
   if (!closing) throw fail(409, "CLOSING_NOT_SUBMITTED", "Closing is not pending review");
   res.json({ status: true, data: await closingService.buildClosingView(closing, date) });
@@ -183,7 +183,7 @@ router.post("/:date/approve", dashboardRoleMiddleware(["admin"]), handle(async (
     { businessDate: date, status: "submitted", snapshot: { $ne: null } },
     { $set: { status: "approved", approvedBy: req.dashboardUserId, approvedAt: new Date() },
       $push: { history: { actor: req.dashboardUserId, action: "approve" } } },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (!closing) throw fail(409, "CLOSING_NOT_SUBMITTED", "Closing is not awaiting approval");
   res.json({ status: true, data: await closingService.buildClosingView(closing, date) });

@@ -1,5 +1,5 @@
 "use strict";
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 // Append-only staff observation; never contacts customers.
 // Event ID serves as atomic MongoDB idempotency key.
 const schema = new mongoose.Schema({

@@ -80,7 +80,7 @@ function defaultRuntime() {
             checkoutDraftId: draft._id,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
       return Boolean(linked);
     },

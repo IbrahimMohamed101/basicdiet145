@@ -51,7 +51,7 @@ async function ensureEntitlementLedger(subscriptionId, session = null) {
         baseMealAllocations: [],
       },
     },
-    { new: true, ...(session ? { session } : {}) }
+    { returnDocument: "after", ...(session ? { session } : {}) }
   ).lean();
   if (updated) return updated;
 
@@ -209,7 +209,7 @@ async function reserveOneAllocation({ subscriptionId, spec, session = null }) {
     $inc: { remainingMeals: -1, reservedMeals: 1 },
     $push: { baseMealAllocations: spec },
   };
-  const options = { new: true, ...(session ? { session } : {}) };
+  const options = { returnDocument: "after", ...(session ? { session } : {}) };
 
   if (spec.premiumFunding && spec.premiumFunding.source === "wallet") {
     const bucket = resolveWalletBucket(subscription, spec.premiumFunding, { requireRemaining: true });
@@ -302,7 +302,7 @@ async function transitionAllocation({ subscriptionId, allocationKey, toState, pa
   if (toState === "released") update.$inc.remainingMeals = 1;
   if (toState === "forfeited") update.$inc.forfeitedMeals = 1;
   const options = {
-    new: true,
+    returnDocument: "after",
     arrayFilters: [{ "allocation.allocationKey": allocationKey, "allocation.state": "reserved" }],
     ...(session ? { session } : {}),
   };
@@ -389,7 +389,7 @@ async function reacquireAllocation({ subscriptionId, allocationKey, session = nu
     },
   };
   const options = {
-    new: true,
+    returnDocument: "after",
     arrayFilters: [{ "allocation.allocationKey": allocationKey, "allocation.state": "released" }],
     ...(session ? { session } : {}),
   };

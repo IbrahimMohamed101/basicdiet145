@@ -257,7 +257,7 @@ async function updateMealCategorySortOrder(req, res) {
 
   try {
     const sortOrder = normalizeSortOrder(req.body && req.body.sortOrder);
-    const row = await MealCategory.findByIdAndUpdate(id, { sortOrder }, { new: true, runValidators: true });
+    const row = await MealCategory.findByIdAndUpdate(id, { sortOrder }, { returnDocument: "after", runValidators: true });
     if (!row) {
       return errorResponse(res, 404, "NOT_FOUND", "Meal category not found");
     }

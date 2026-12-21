@@ -96,7 +96,7 @@ function defaultRuntime() {
             },
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     releaseStandaloneLease({ containerId, token, session }) {
@@ -126,7 +126,7 @@ function defaultRuntime() {
             checkoutDraftId: draftId,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
   };

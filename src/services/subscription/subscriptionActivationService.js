@@ -660,14 +660,14 @@ function defaultPersistence() {
             cancellationReason: "replaced_by_new_subscription",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async activateStagedSubscription({ subscriptionId, session }) {
       return Subscription.findOneAndUpdate(
         { _id: subscriptionId, status: "pending_payment" },
         { $set: { status: "active", replacementState: "" } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async finalizeSuspendedSubscription({ subscriptionId, replacedBySubscriptionId, session, canceledAt }) {
@@ -685,7 +685,7 @@ function defaultPersistence() {
             canceledAt,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async restoreSuspendedSubscription({ subscriptionId, replacedBySubscriptionId, session }) {
@@ -705,14 +705,14 @@ function defaultPersistence() {
             cancellationReason: "",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async cancelStagedSubscription({ subscriptionId, session, canceledAt }) {
       return Subscription.findOneAndUpdate(
         { _id: subscriptionId, status: "pending_payment", replacementState: { $ne: "switching" } },
         { $set: { status: "canceled", canceledAt, cancellationReason: "activation_failed" } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async restageFailedSubscription({ subscriptionId, session }) {
@@ -730,7 +730,7 @@ function defaultPersistence() {
             cancellationReason: "",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
   };
@@ -986,7 +986,7 @@ async function activateSubscriptionFromCanonicalDraft({ draft, payment, session,
         ],
       },
       { $set: { activationSubscriptionId: reservedActivationId } },
-      { new: true, ...(session ? { session } : {}) }
+      { returnDocument: "after", ...(session ? { session } : {}) }
     );
     draftDoc = await activationIdQuery
       || (session

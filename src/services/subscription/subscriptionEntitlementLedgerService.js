@@ -113,7 +113,7 @@ function defaultRuntime() {
         filter,
         update,
         {
-          new: true,
+          returnDocument: "after",
           upsert: true,
           setDefaultsOnInsert: true,
           ...(session ? { session } : {}),
@@ -147,7 +147,7 @@ function defaultRuntime() {
             stackVersion: 1,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     async findAllocationById({ allocationId, session }) {
@@ -164,7 +164,7 @@ function defaultRuntime() {
             [`${toState}At`]: now,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     async transitionBatchCredit({ batchId, toState, session }) {
@@ -176,7 +176,7 @@ function defaultRuntime() {
       return SubscriptionEntitlementBatch.findOneAndUpdate(
         { _id: batchId, reservedMeals: { $gte: 1 } },
         { $inc: increment },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
   };

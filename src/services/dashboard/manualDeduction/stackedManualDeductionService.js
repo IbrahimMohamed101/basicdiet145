@@ -148,7 +148,7 @@ async function acquireLease(subscriptionId, idempotencyKey) {
         },
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!leased) {
     throw manualError(
@@ -377,7 +377,7 @@ async function applyAvailableOnlyBatchDebit({
         },
       },
     ],
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (updated) return updated;
@@ -583,7 +583,7 @@ async function applyReservedAwareBatchDebit({ batch, quantity, idempotencyKey, f
             },
           },
         ],
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
 
       if (!journaled) {
@@ -747,7 +747,7 @@ async function applyBucketDebit({ bucket, quantity, idempotencyKey, fingerprint,
         },
       },
     ],
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (updated) return updated;
   const current = await SubscriptionExtraEntitlementBucket.findById(bucket._id).lean();
@@ -915,7 +915,7 @@ async function applyParentMirrorAndExtras({ subscription, batches, businessDate,
     arrayFilters.push({ [`a${index}._id`]: allocation.rowId, [`a${index}.remainingQty`]: { $gte: allocation.qty } });
   });
 
-  const options = { new: true };
+  const options = { returnDocument: "after" };
   if (arrayFilters.length) options.arrayFilters = arrayFilters;
   let updated = await Subscription.findOneAndUpdate(filter, update, options);
   if (updated) return { subscription: updated, idempotent: false };
@@ -927,7 +927,7 @@ async function applyParentMirrorAndExtras({ subscription, batches, businessDate,
     updated = await Subscription.findOneAndUpdate(
       { _id: subscription._id, status: "active" },
       { $set: { ...mirror, entitlementVersion: 2 }, $inc: { stackingRevision: 1 } },
-      { new: true }
+      { returnDocument: "after" }
     );
     return { subscription: updated, idempotent: true };
   }
@@ -1016,7 +1016,7 @@ async function executeStackedManualDeduction({ subscriptionId, counts, body, act
       subscription = await Subscription.findOneAndUpdate(
         { _id: subscriptionId, status: "active" },
         { $set: { ...validationMirror, entitlementVersion: 2 } },
-        { new: true }
+        { returnDocument: "after" }
       );
     }
     validateSubscriptionCanDeduct(subscription, businessDate);
@@ -1093,7 +1093,7 @@ async function executeStackedManualDeduction({ subscriptionId, counts, body, act
       subscription = await Subscription.findOneAndUpdate(
         { _id: subscriptionId, status: "active" },
         { $set: { ...mirror, entitlementVersion: 2 } },
-        { new: true }
+        { returnDocument: "after" }
       );
     }
 

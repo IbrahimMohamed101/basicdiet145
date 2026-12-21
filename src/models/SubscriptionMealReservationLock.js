@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const SubscriptionMealReservationLockSchema = new mongoose.Schema(
   {

@@ -51,7 +51,7 @@ async function applyLegacyPickupRelease({
       $inc: { remainingMeals: quantity, consumedMeals: -quantity },
       $addToSet: { legacyMealBalanceOperationKeys: operationKey },
     },
-    withOptionalSession({ new: true }, session)
+    withOptionalSession({ returnDocument: "after" }, session)
   ).lean();
 
   if (updated) return { applied: true, alreadyApplied: false, operationKey, subscription: updated };

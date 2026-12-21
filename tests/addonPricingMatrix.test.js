@@ -175,7 +175,7 @@ async function runTests() {
     await Setting.findOneAndUpdate(
       { key: "delivery_windows" },
       { $set: { value: ["09:00 - 12:00", "12:00 - 15:00"] } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     );
 
     console.log("--- 3. Testing Quote Resolution and Pricing Matrix ---");
@@ -484,7 +484,7 @@ async function runTests() {
           gramsOptions: [{ grams: 150, isActive: true, mealsOptions: [{ mealsPerDay: 2, priceHalala: 27600, compareAtHalala: 27600, isActive: true }] }],
         }
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     );
 
     const regAddonPlan = await Addon.findOneAndUpdate(
@@ -501,7 +501,7 @@ async function runTests() {
           isActive: true,
         }
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     );
 
     // Seed matrix row: Juice Subscription + 7-Day Plan = 10000 halala

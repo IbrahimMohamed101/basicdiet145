@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 function normalizeOptionalString(value) {
   if (value === undefined || value === null) return undefined;

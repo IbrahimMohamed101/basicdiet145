@@ -55,7 +55,7 @@ function defaultRuntime() {
       return { draft, payment };
     },
     async findOpenDayAndAddAddon({ subscriptionId, date, addonId, session }) {
-      return SubscriptionDay.findOneAndUpdate({ subscriptionId, date, status: "open" }, { $addToSet: { addonsOneTime: addonId } }, { new: true, session });
+      return SubscriptionDay.findOneAndUpdate({ subscriptionId, date, status: "open" }, { $addToSet: { addonsOneTime: addonId } }, { returnDocument: "after", session });
     },
     async findDayStatus({ subscriptionId, date, session }) { return SubscriptionDay.findOne({ subscriptionId, date }, { status: 1 }).session(session).lean(); },
     async findDay({ subscriptionId, date, session }) { return SubscriptionDay.findOne({ subscriptionId, date }).session(session); },

@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const {
   FINAL_ORDER_STATUSES,
   ORDER_STATUSES,
@@ -269,7 +269,7 @@ function coalesce(value, fallback) {
   return value !== undefined && value !== null && value !== "" ? value : fallback;
 }
 
-OrderSchema.pre("validate", function normalizeOrderBeforeValidate(next) {
+OrderSchema.pre("validate", function normalizeOrderBeforeValidate() {
   this.status = normalizeLegacyOrderStatus(this.status, { paymentStatus: this.paymentStatus });
 
   this.fulfillmentMethod = coalesce(this.fulfillmentMethod, this.deliveryMode);
@@ -315,7 +315,6 @@ OrderSchema.pre("validate", function normalizeOrderBeforeValidate(next) {
     };
   });
 
-  next();
 });
 
 OrderSchema.index({ userId: 1, createdAt: -1 });

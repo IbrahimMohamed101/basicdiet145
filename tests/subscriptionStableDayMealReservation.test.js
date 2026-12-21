@@ -138,7 +138,7 @@ async function testPremiumPaymentRevisionDoesNotDebitAgain() {
         "premiumUpgradeSelections.0.paymentId": paymentId,
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   const second = await entitlementService.reserveDayEntitlements({

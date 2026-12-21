@@ -152,7 +152,7 @@ function defaultRuntime() {
           pickupRequestId: null,
         },
         { $set: { pickupRequestId } },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     findAllocationById({ allocationId, session }) {
@@ -174,7 +174,7 @@ function defaultRuntime() {
             baseAllocationMode: "linked_day",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     findPickupAllocationsByKeys({ subscriptionId, userId, allocationKeys, session }) {
@@ -211,7 +211,7 @@ function defaultRuntime() {
             baseAllocationMode: "linked_day",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
   };

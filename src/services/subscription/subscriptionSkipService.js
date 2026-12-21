@@ -266,7 +266,7 @@ async function applyCompensatedSkipForDate({
           canonicalDayActionType: "skip",
         },
       },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (!dayUpdateResult) {
       return { status: "locked", day: existingDay, policy };
@@ -282,7 +282,7 @@ async function applyCompensatedSkipForDate({
       ],
     },
     { $inc: { skipDaysUsed: 1 } },
-    { new: true, session }
+    { returnDocument: "after", session }
   );
 
   if (!updatedSubscription) {
@@ -354,7 +354,7 @@ async function applyOperationalSkipForDate({ sub, date, session }) {
           canonicalDayActionType: "skip",
         },
       },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (!dayUpdateResult) {
       return { status: "fulfilled", day: existingDay };
@@ -364,7 +364,7 @@ async function applyOperationalSkipForDate({ sub, date, session }) {
   const updatedSubscription = await Subscription.findOneAndUpdate(
     { _id: sub._id },
     { $inc: { skippedCount: 1 } },
-    { new: true, session }
+    { returnDocument: "after", session }
   );
 
   if (!updatedSubscription) {
@@ -463,7 +463,7 @@ async function applyOperationalSkipForDate({ sub, date, session }) {
         const updatedSubscription = await Subscription.findOneAndUpdate(
           { _id: subInSession._id, skipDaysUsed: { $gte: 1 } },
           { $inc: { skipDaysUsed: -1 } },
-          { new: true, session }
+          { returnDocument: "after", session }
         );
         if (!updatedSubscription) {
           throw { status: 409, code: "DATA_INTEGRITY_ERROR", message: "Cannot restore credits for this skipped day" };
@@ -497,7 +497,7 @@ async function applyOperationalSkipForDate({ sub, date, session }) {
             remainingMeals: { $lte: Number(subInSession.totalMeals || 0) - mealsToRestore },
           },
           { $inc: { remainingMeals: mealsToRestore, skippedCount: -1 } },
-          { new: true, session }
+          { returnDocument: "after", session }
         );
         if (!restoredSub) {
           throw { status: 409, code: "DATA_INTEGRITY_ERROR", message: "Cannot restore credits for this skipped day" };

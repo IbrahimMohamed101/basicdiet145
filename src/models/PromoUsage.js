@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const PromoUsageSchema = new mongoose.Schema(
   {

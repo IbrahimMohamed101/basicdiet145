@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const money = { type: Number, min: 0, default: 0, validate: Number.isSafeInteger };
 
 const DailyCashClosingSchema = new mongoose.Schema({

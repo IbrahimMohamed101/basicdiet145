@@ -81,7 +81,7 @@ async function claimInvoiceInitialization({ draftId, staleClaimMs, now = new Dat
         "invoiceInitialization.lastError": "",
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   return draft ? { draft, token } : null;

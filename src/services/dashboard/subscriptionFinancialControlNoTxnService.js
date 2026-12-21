@@ -248,7 +248,7 @@ async function claimOperation({ input, subscriptionId, actorId, actorRole, reque
 }
 
 async function saveOperation(id, fields) {
-  return SubscriptionAdminOperation.findByIdAndUpdate(id, { $set: fields }, { new: true });
+  return SubscriptionAdminOperation.findByIdAndUpdate(id, { $set: fields }, { returnDocument: "after" });
 }
 
 async function loadPayment(subscriptionId, paymentId) {
@@ -281,7 +281,7 @@ async function acquireRefundLock(payment, operationKey) {
         },
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!locked) {
     throw fail(409, "REFUND_RECORD_IN_PROGRESS", "Another refund ledger operation is being processed for this payment");
@@ -584,7 +584,7 @@ async function settleRecordedRefund({
       "settlement.status": { $ne: "settled" },
     },
     { $set: settlementSet },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   if (!updated) {

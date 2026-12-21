@@ -405,7 +405,7 @@ async function synchronizePaymentForRedirect(query, { source = "redirect_verify"
     const claimedPayment = await Payment.findOneAndUpdate(
       { _id: payment._id, applied: false },
       { $set: Object.assign({ applied: true }, claimUpdate) },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
 
     if (!claimedPayment) {
