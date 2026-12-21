@@ -5,12 +5,14 @@ process.env.NODE_ENV = "test";
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  stripAddonDurationsUnlessAllowed,
   normalizeAddonDurationDays,
   loadAddonDurationPriceTable,
   resolveAddonDurationPriceOrThrow,
 } = require("../src/services/subscription/addonDurationPricing");
 const {
   appendDeferredAddonPlansToQuote,
+  createAddonPlanAvailabilityQuoteResolver,
   preparePlanOnlyAddonSelections,
 } = require("../src/services/installSubscriptionAddonPlanAvailabilityPolicy");
 
@@ -129,4 +131,27 @@ test("plan-only add-on path: 26-day package + 7-day salad is priced and counted 
   assert.equal(quote.addonSubscriptions[0].includedTotalQty, 7);
   assert.equal(quote.addonSubscriptions[0].durationDays, 7);
   assert.equal(quote.breakdown.addonsTotalHalala, 7000);
+});
+
+test("app callers never get an add-on length: it is stripped unless the dashboard allows it", () => {
+  const payload = { planId: PLAN_26, addons: [{ addonPlanId: SALAD, quantityPerDay: 1, durationDays: 7 }, { addonPlanId: SALAD, days: 7 }, "legacy"] };
+  const stripped = stripAddonDurationsUnlessAllowed(payload, undefined);
+  assert.deepEqual(stripped.addons, [{ addonPlanId: SALAD, quantityPerDay: 1 }, { addonPlanId: SALAD }, "legacy"]);
+  assert.equal(payload.addons[0].durationDays, 7, "caller payload is not mutated");
+  assert.equal(stripAddonDurationsUnlessAllowed(payload, true), payload);
+  const plain = { planId: PLAN_26, addons: [{ addonPlanId: SALAD }] };
+  assert.equal(stripAddonDurationsUnlessAllowed(plain, false), plain);
+});
+
+test("quote resolver: app options drop durationDays before any pricing", async () => {
+  const seen = [];
+  const resolver = createAddonPlanAvailabilityQuoteResolver({
+    original: async (payload, options) => { seen.push({ payload, options }); return { ok: true }; },
+    runtime: { async loadAddonPlans() { return []; }, async loadMenuProducts() { return []; } },
+  });
+  const body = { planId: PLAN_26, addons: [{ addonPlanId: SALAD, quantityPerDay: 1, durationDays: 7 }] };
+  await resolver(body, { lang: "ar" });
+  await resolver(body, { lang: "ar", allowAddonDuration: true });
+  assert.equal(seen[0].payload.addons[0].durationDays, undefined);
+  assert.equal(seen[1].payload.addons[0].durationDays, 7);
 });

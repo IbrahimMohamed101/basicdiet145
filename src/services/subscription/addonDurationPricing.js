@@ -42,6 +42,24 @@ function normalizeAddonDurationDays(raw, index = 0) {
   return days;
 }
 
+// The independent add-on length is a dashboard (in-restaurant / cashier)
+// feature only. Every other caller (mobile app checkout, renewal, app
+// stacking) gets the add-on selections without any length field, so the app
+// flow stays exactly as it was even if a client sends one.
+function stripAddonDurationsUnlessAllowed(payload, allowAddonDuration) {
+  if (allowAddonDuration === true) return payload;
+  if (!payload || !Array.isArray(payload.addons)) return payload;
+  let changed = false;
+  const addons = payload.addons.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    if (!("durationDays" in item) && !("days" in item)) return item;
+    changed = true;
+    const { durationDays: _durationDays, days: _days, ...rest } = item;
+    return rest;
+  });
+  return changed ? { ...payload, addons } : payload;
+}
+
 function idOf(value) {
   if (!value) return "";
   if (typeof value === "object" && value._id) return String(value._id);
@@ -126,6 +144,7 @@ function resolveAddonDurationPriceOrThrow({ addonPlanId, durationDays, planDaysC
 }
 
 module.exports = {
+  stripAddonDurationsUnlessAllowed,
   normalizeAddonDurationDays,
   loadAddonDurationPriceTable,
   resolveAddonDurationPriceOrThrow,

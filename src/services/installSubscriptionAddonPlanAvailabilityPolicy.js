@@ -14,6 +14,7 @@ const {
   resolveSubscriptionAddonBillingMode,
 } = require("../utils/subscription/subscriptionCatalog");
 const {
+  stripAddonDurationsUnlessAllowed,
   normalizeAddonDurationDays,
   loadAddonDurationPriceTable,
   resolveAddonDurationPriceOrThrow,
@@ -466,6 +467,7 @@ function createAddonPlanAvailabilityQuoteResolver({
   const runtime = resolveRuntime(runtimeOverrides);
 
   return async function addonPlanAvailabilityCompatibleQuote(payload, options = {}) {
+    payload = stripAddonDurationsUnlessAllowed(payload, options && options.allowAddonDuration);
     const prepared = await preparePlanOnlyAddonSelections(payload, runtime);
     if (!prepared.deferredSelections.length) {
       return original(prepared.payload, options);
