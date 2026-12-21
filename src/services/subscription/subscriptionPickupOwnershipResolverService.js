@@ -232,7 +232,7 @@ async function transferSamePhoneSubscriptionOwnership({
     transferred = await SubscriptionModel.findOneAndUpdate(
       { _id: subscription._id, userId: previousUserId, status: "active" },
       { $set: { userId } },
-      { new: true, session: useSession }
+      { returnDocument: "after", session: useSession }
     );
 
     if (!transferred) {

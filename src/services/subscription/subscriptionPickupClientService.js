@@ -182,7 +182,7 @@ async function preparePickupForClient({
           dayEndConsumptionReason: null,
         },
       },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (!updatedDay) {
       await session.abortTransaction();

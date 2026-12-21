@@ -110,7 +110,7 @@ async function claimAllocationPositional({
       },
     },
     { $set: { "baseMealAllocations.$.pickupRequestId": pickupRequestId } },
-    withOptionalSession({ new: true }, session)
+    withOptionalSession({ returnDocument: "after" }, session)
   ).lean();
 }
 

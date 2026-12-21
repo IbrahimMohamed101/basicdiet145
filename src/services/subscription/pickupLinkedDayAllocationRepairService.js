@@ -309,7 +309,7 @@ async function reprojectAllocation({ subscriptionId, day, spec, candidate, sessi
         },
         $inc: { __v: 1 },
       },
-      withSession({ new: true }, session)
+      withSession({ returnDocument: "after" }, session)
     ).lean();
     if (!updated) continue;
     return {
@@ -363,7 +363,7 @@ async function adoptAggregateGap({ subscriptionId, day, spec, session = null }) 
       update.$inc.consumedMeals = -1;
       update.$inc.reservedMeals = 1;
     }
-    const options = withSession({ new: true }, session);
+    const options = withSession({ returnDocument: "after" }, session);
     const premiumPlan = applyPremiumPlan({
       subscription,
       allocation,

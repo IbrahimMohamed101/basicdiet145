@@ -261,7 +261,7 @@ async function recoverPaidSubscriptionPayment(paymentId) {
     const claim = await Payment.findOneAndUpdate(
       { _id: payment._id, status: "paid", applied: false },
       { $set: { applied: true } },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (!claim) {
       if (session.inTransaction()) await session.commitTransaction();

@@ -69,7 +69,7 @@ async function consumeSubscriptionDayCredits({
     const guardedDay = await SubscriptionDay.findOneAndUpdate(
       { _id: day._id, creditsDeducted: { $ne: true } },
       { $set: { creditsDeducted: true } },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (!guardedDay) {
       day.creditsDeducted = true;
@@ -90,7 +90,7 @@ async function consumeSubscriptionDayCredits({
   const guardedDay = await SubscriptionDay.findOneAndUpdate(
     { _id: day._id, creditsDeducted: { $ne: true } },
     { $set: { creditsDeducted: true } },
-    { new: true, session }
+    { returnDocument: "after", session }
   );
 
   if (!guardedDay) {

@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const ACTION_TYPES = Object.freeze(["skip", "freeze"]);
 const COMPENSATION_STATES = Object.freeze(["active", "revoked"]);

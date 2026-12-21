@@ -89,7 +89,7 @@ async function moveConsumedUnitToReservation({ subscriptionId, bucketId, allocat
       },
       $addToSet: { "addonBalance.$.reservationKeys": allocationKey },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (updated) return { reserved: true, idempotent: false };

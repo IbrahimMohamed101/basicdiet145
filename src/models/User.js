@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const MIN_TEMP_PASSWORD_VALIDITY_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -114,7 +114,7 @@ UserSchema.index(
 
 UserSchema.index({ role: 1, createdAt: -1 });
 
-UserSchema.pre("validate", function syncPhoneAndTemporaryPasswordFields(next) {
+UserSchema.pre("validate", function syncPhoneAndTemporaryPasswordFields() {
   if (!this.phoneE164 && this.phone) {
     this.phoneE164 = this.phone;
   }
@@ -128,7 +128,6 @@ UserSchema.pre("validate", function syncPhoneAndTemporaryPasswordFields(next) {
       true
     );
   }
-  next();
 });
 
 module.exports = mongoose.model("User", UserSchema);

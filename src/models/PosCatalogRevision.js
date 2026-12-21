@@ -1,5 +1,5 @@
 "use strict";
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 // This collection is append-only at the POS service layer. Published invoice
 // records must reference one immutable revision, never the mutable catalog.

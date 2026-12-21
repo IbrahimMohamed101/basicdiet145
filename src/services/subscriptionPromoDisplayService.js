@@ -219,7 +219,7 @@ async function setSelectedAppPromoCode(promoCodeId) {
           description: "The single promo code selected for display in the subscription app",
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );
     return resolveAdminSubscriptionPromoSelection();
   }
@@ -255,7 +255,7 @@ async function setSelectedAppPromoCode(promoCodeId) {
         description: "The single promo code selected for display in the subscription app",
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
   );
 
   return resolveAdminSubscriptionPromoSelection();

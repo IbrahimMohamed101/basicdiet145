@@ -525,7 +525,7 @@ async function verifyOneTimeAddonDayPlanningPaymentFlow({
       const claimedPayment = await Payment.findOneAndUpdate(
         { _id: paymentInSession._id, applied: false },
         { $set: { applied: true, status: "paid" } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
       if (claimedPayment) {
         const result = await applyPaymentSideEffectsFn({

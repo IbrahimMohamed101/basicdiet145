@@ -585,7 +585,7 @@ async function performStackingDaySelectionUpdate({
           : {}),
       },
       { $set: update },
-      { upsert: !existingDay, new: true, session }
+      { upsert: !existingDay, returnDocument: "after", session }
     );
     if (!day) {
       throw selectionError(
@@ -872,7 +872,7 @@ async function performStackingDayPlanningConfirmation({
           premiumExtraPayment: commercialState.premiumExtraPayment,
         },
       },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
     if (!confirmedDay) {
       throw selectionError(

@@ -45,7 +45,7 @@ async function updateRecoveryState(pickupRequestId, set, { incAttempt = false, s
   return SubscriptionPickupRequest.findByIdAndUpdate(
     pickupRequestId,
     update,
-    optionalSession({ new: true }, session)
+    optionalSession({ returnDocument: "after" }, session)
   );
 }
 

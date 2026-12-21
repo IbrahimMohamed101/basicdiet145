@@ -183,7 +183,7 @@ function blockingPrepareRuntime({ onEntered, waitUntilReleased }) {
             checkoutDraftId: draftId,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
       onEntered();
       await waitUntilReleased;

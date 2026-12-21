@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const integerOrNull = {
   validator(value) {
     return value === null || value === undefined || Number.isInteger(value);

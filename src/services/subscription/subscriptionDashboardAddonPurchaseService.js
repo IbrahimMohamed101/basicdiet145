@@ -144,7 +144,7 @@ function defaultRuntime() {
         .lean();
     },
     async updateSubscription(filter, update, options = {}) {
-      return Subscription.findOneAndUpdate(filter, update, { new: true, ...options })
+      return Subscription.findOneAndUpdate(filter, update, { returnDocument: "after", ...options })
         .select("+appliedAddonPurchaseKeys")
         .lean();
     },

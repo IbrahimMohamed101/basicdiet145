@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const { normalizePromoCodeInput } = require("../utils/promoCodeNormalization");
 
 const LocalizedTextSchema = new mongoose.Schema(
@@ -69,11 +69,10 @@ const PromoCodeSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-PromoCodeSchema.pre("validate", function normalizePromoCodeBeforeValidate(next) {
+PromoCodeSchema.pre("validate", function normalizePromoCodeBeforeValidate() {
   const normalizedCode = normalizePromoCodeInput(this.code) || "";
   this.code = normalizedCode;
   this.codeNormalized = normalizedCode;
-  next();
 });
 
 PromoCodeSchema.index(

@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const SubscriptionExtraEntitlementBucketSchema = new mongoose.Schema(
   {

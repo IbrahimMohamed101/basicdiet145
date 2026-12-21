@@ -167,7 +167,7 @@ function defaultRuntime() {
           $set: transition.set,
           $inc: { stackVersion: 1 },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     updateContainer({ container, update, session }) {
@@ -177,7 +177,7 @@ function defaultRuntime() {
           status: container.status,
         },
         { $set: update },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
   };

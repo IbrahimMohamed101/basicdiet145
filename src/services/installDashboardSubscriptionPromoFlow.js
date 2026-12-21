@@ -162,7 +162,7 @@ async function claimPromoUsage({ promo, appliedPromo, userId, subscription, sess
   const claimedPromo = await PromoCode.findOneAndUpdate(
     claimFilter,
     { $inc: { currentUsageCount: 1 } },
-    { new: true, ...(session ? { session } : {}) }
+    { returnDocument: "after", ...(session ? { session } : {}) }
   );
   if (!claimedPromo) {
     throw createPromoError("PROMO_USAGE_LIMIT_REACHED");

@@ -254,7 +254,7 @@ async function acquireDeliveryAppendOperation({ args, day, requestHash, expected
               errorMessage: null,
             },
           },
-          { new: true }
+          { returnDocument: "after" }
         );
       } catch (err) {
         return { error: { ok: false, status: 409, code: "APPEND_IN_PROGRESS", message: "Another meal append is already in progress for this day" } };
@@ -368,7 +368,7 @@ async function appendDeliveryMealsWithAuthority(args, updateSelectionFn, authori
         const unlocked = await SubscriptionDay.findOneAndUpdate(
           { _id: day._id, status: "open", plannerState: "confirmed" },
           { $set: { plannerState: "draft", planningState: "draft" } },
-          { new: true }
+          { returnDocument: "after" }
         );
         if (!unlocked) {
           return { ok: false, status: 409, code: "DAY_CHANGED", message: "The day changed while adding meals; reload and retry" };
@@ -412,7 +412,7 @@ async function appendDeliveryMealsWithAuthority(args, updateSelectionFn, authori
             appliedPlannerRevisionHash: day.plannerRevisionHash || "",
           },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
     }
 

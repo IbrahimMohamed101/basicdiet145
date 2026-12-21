@@ -352,7 +352,7 @@ function defaultRuntime() {
           $expr: conservationExpression(),
         },
         { $inc: { remainingQty: -quantity, reservedQty: quantity } },
-        { new: true, session, runValidators: true }
+        { returnDocument: "after", session, runValidators: true }
       ).lean();
     },
     async createAllocation({ payload, session }) {
@@ -373,7 +373,7 @@ function defaultRuntime() {
             [`${toState}At`]: now,
           },
         },
-        { new: true, session, runValidators: true }
+        { returnDocument: "after", session, runValidators: true }
       ).lean();
     },
     transitionBucket({ allocation, toState, session }) {
@@ -399,7 +399,7 @@ function defaultRuntime() {
           $expr: expressions.length === 1 ? expressions[0] : { $and: expressions },
         },
         { $inc: increment },
-        { new: true, session, runValidators: true }
+        { returnDocument: "after", session, runValidators: true }
       ).lean();
     },
     async afterBucketReserved() {},

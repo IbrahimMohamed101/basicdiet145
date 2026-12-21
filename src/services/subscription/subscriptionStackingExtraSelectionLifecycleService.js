@@ -202,7 +202,7 @@ function defaultRuntime() {
       return SubscriptionDay.findOneAndUpdate(
         filter,
         { $set: { stackingExtraSelectionState: state } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async afterReservation() {},

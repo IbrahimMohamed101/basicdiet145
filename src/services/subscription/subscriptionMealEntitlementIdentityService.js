@@ -190,7 +190,7 @@ async function acquireReservationLock({ subscriptionId, day }) {
             releasedAt: null,
           },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (acquired) return { lockId: acquired._id, token };
     }

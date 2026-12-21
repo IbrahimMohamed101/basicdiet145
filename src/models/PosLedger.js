@@ -1,5 +1,5 @@
 "use strict";
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const { businessDateAt } = require("../services/pos/businessDate");
 const schema = new mongoose.Schema({
   invoiceId: { type: mongoose.Schema.Types.ObjectId, required: true, unique: true, immutable: true },

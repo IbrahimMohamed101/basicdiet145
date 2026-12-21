@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const {
   MEAL_SELECTION_TYPES,
   PROTEIN_FAMILY_KEYS,

@@ -78,7 +78,7 @@ function defaultRuntime() {
             exhaustedAt: null,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     reacquireAllocationDocument({ allocation, now, session }) {
@@ -93,7 +93,7 @@ function defaultRuntime() {
             forfeitedAt: null,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean();
     },
     reconcileLifecycle: (args) => (

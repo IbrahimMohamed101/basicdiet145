@@ -511,7 +511,7 @@ async function handleMoyasarWebhook(req, res, runtimeOverrides = null) {
       const claim = await Payment.findOneAndUpdate(
         { _id: paymentInSession._id, applied: false },
         { $set: claimUpdate },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
       if (!claim) {
         logger.info("Moyasar webhook ignored: already claimed by another request", {
@@ -545,7 +545,7 @@ async function handleMoyasarWebhook(req, res, runtimeOverrides = null) {
           const updatedDay = await SubscriptionDay.findOneAndUpdate(
             { subscriptionId: metadata.subscriptionId, date: metadata.date, status: "open" },
             { $addToSet: { addonsOneTime: metadata.addonId } },
-            { new: true, session }
+            { returnDocument: "after", session }
         );
         if (updatedDay) {
           applied = true;

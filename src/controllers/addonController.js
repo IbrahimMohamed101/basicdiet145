@@ -1283,7 +1283,7 @@ async function deleteAddon(req, res, options = {}) {
   const row = await Addon.findOneAndUpdate(
     query,
     { $set: { isActive: false, isArchived: true, archivedAt } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!row) {
     return errorResponse(res, 404, "NOT_FOUND", "Addon not found");
@@ -1336,7 +1336,7 @@ async function updateAddonSortOrder(req, res) {
 
   try {
     const sortOrder = normalizeSortOrder(req.body && req.body.sortOrder, "sortOrder");
-    const row = await Addon.findByIdAndUpdate(id, { sortOrder }, { new: true, runValidators: true });
+    const row = await Addon.findByIdAndUpdate(id, { sortOrder }, { returnDocument: "after", runValidators: true });
     if (!row) {
       return errorResponse(res, 404, "NOT_FOUND", "Addon not found");
     }

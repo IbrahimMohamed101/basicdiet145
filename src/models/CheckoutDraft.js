@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const {
   CONTRACT_MODES,
   CONTRACT_COMPLETENESS_VALUES,
@@ -37,11 +37,10 @@ const DraftPremiumItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
-DraftPremiumItemSchema.pre("validate", function (next) {
+DraftPremiumItemSchema.pre("validate", function () {
   if (!this.proteinId && !this.premiumKey) {
-    next(new Error("Either proteinId or premiumKey must be provided"));
+    throw new Error("Either proteinId or premiumKey must be provided");
   }
-  next();
 });
 
 const DraftAddonSubscriptionSchema = new mongoose.Schema(

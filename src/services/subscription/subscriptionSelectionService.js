@@ -168,7 +168,7 @@ async function consumePremiumBalanceAtomically({ subscription, dayId, date, prem
     {
       $inc: { "premiumBalance.$.remainingQty": -1, "premiumBalance.$.consumedQty": 1 },
     },
-    { session, new: true }
+    { session, returnDocument: "after" }
   );
 
   if (!atomicResult) {
@@ -266,7 +266,7 @@ async function releasePremiumBalanceAtomically({ subscription, dayId, date, prem
     {
       $inc: releaseInc,
     },
-    { session, new: true }
+    { session, returnDocument: "after" }
   );
 
   if (!atomicResult) {
@@ -314,7 +314,7 @@ async function consumeAddonBalanceAtomically({ subscription, dayId, date, addonI
     {
       $inc: { "addonBalance.$.remainingQty": -1, "addonBalance.$.consumedQty": 1 },
     },
-    { session, new: true }
+    { session, returnDocument: "after" }
   );
 
   // Production subscriptions exist where the entitlement total and exact
@@ -351,7 +351,7 @@ async function consumeAddonBalanceAtomically({ subscription, dayId, date, addonI
           "addonBalance.$.consumedQty": 1,
         },
       },
-      { session, new: true }
+      { session, returnDocument: "after" }
     );
   }
 
@@ -567,7 +567,7 @@ async function releaseAddonBalanceAtomically({ subscription, addonId, addonPlanI
           [`addonBalance.$.${attempt.counter}`]: -releaseQuantity,
         },
       },
-      { session, new: true }
+      { session, returnDocument: "after" }
     );
     if (atomicResult) {
       releasedFrom = attempt.releasedFrom;
@@ -1067,7 +1067,7 @@ async function performDaySelectionUpdate({ userId, subscriptionId, date, selecti
     const day = await SubscriptionDay.findOneAndUpdate(
       { subscriptionId: canonicalSubscriptionId, date },
       { $set: update },
-      { upsert: true, new: true, session }
+      { upsert: true, returnDocument: "after", session }
     );
 
     // SYNC: Ensure planning projection is consistent
@@ -1774,7 +1774,7 @@ async function performDayPlanningConfirmation({ userId, subscriptionId, date, ru
           premiumExtraPayment: day.premiumExtraPayment,
         },
       },
-      { session, new: true }
+      { session, returnDocument: "after" }
     );
 
     if (!confirmUpdateResult) {

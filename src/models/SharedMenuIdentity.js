@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const LocalizedStringSchema = new mongoose.Schema(
   {
@@ -59,11 +59,10 @@ SharedMenuIdentitySchema.index({ type: 1, isActive: 1 });
 SharedMenuIdentitySchema.index({ canonicalFamilyKey: 1 });
 
 // Validation
-SharedMenuIdentitySchema.pre("validate", function (next) {
+SharedMenuIdentitySchema.pre("validate", function () {
   if (!this.name.ar && !this.name.en) {
     this.invalidate("name", "At least one name (ar or en) is required");
   }
-  next();
 });
 
 module.exports = mongoose.model("SharedMenuIdentity", SharedMenuIdentitySchema);

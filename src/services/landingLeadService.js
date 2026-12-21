@@ -117,7 +117,7 @@ async function updateLead(id, body, dashboardUserId) {
   const updates = { status: body.status, updatedBy: dashboardUserId };
   if (body.status !== "new") updates.contactedAt = new Date();
   if (typeof body.staffNote === "string") updates.staffNote = clean(body.staffNote, 280);
-  const lead = await LandingLead.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true })
+  const lead = await LandingLead.findByIdAndUpdate(id, { $set: updates }, { returnDocument: "after", runValidators: true })
     .select("-phoneHash -dayBucket -sessionId").lean();
   return lead ? { ok: true, data: (await attachVerifiedSubscriptionsToLeads([lead]))[0] } : { ok: false, status: 404, code: "NOT_FOUND" };
 }

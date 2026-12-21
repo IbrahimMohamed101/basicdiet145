@@ -552,7 +552,7 @@ async function settlePickupRequestAsUncollected({
         },
       },
     },
-    { new: true, ...(session ? { session } : {}) }
+    { returnDocument: "after", ...(session ? { session } : {}) }
   ).lean();
 
   if (!updated) {
@@ -619,7 +619,7 @@ async function fulfillPickupRequestSafely({ requestId, actorId = null } = {}) {
         },
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (!updated) {
@@ -876,7 +876,7 @@ async function appendMealsWithAuthority(args, originalAppend) {
             appliedPlannerRevisionHash: day.plannerRevisionHash || "",
           },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
     }
 
@@ -896,7 +896,7 @@ async function appendMealsWithAuthority(args, originalAppend) {
           appliedPlannerRevisionHash: day.plannerRevisionHash || operation.appliedPlannerRevisionHash || "",
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     day = await SubscriptionDay.findById(day._id);

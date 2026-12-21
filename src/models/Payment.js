@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 function normalizeOptionalProviderIdentifier(value) {
   if (value === undefined || value === null) return undefined;
@@ -61,7 +61,7 @@ const PaymentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-PaymentSchema.pre("validate", function normalizeProviderIdentifiersBeforeValidate(next) {
+PaymentSchema.pre("validate", function normalizeProviderIdentifiersBeforeValidate() {
   this.providerInvoiceId = normalizeOptionalProviderIdentifier(this.providerInvoiceId);
   this.providerPaymentId = normalizeOptionalProviderIdentifier(this.providerPaymentId);
 
@@ -69,7 +69,6 @@ PaymentSchema.pre("validate", function normalizeProviderIdentifiersBeforeValidat
   // nor provider is rewritten from a potentially user-controlled source here.
   // The authenticated recording controller sets source/method/provider together.
 
-  next();
 });
 
 PaymentSchema.index(

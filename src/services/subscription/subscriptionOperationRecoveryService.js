@@ -206,7 +206,7 @@ async function applyAppendAction(operation, analysis, now = new Date()) {
           leaseExpiresAt: null,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (updated) {
       await lockService.releaseDayMutationLock({
@@ -231,7 +231,7 @@ async function applyAppendAction(operation, analysis, now = new Date()) {
           leaseExpiresAt: null,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (updated) {
       await lockService.releaseDayMutationLock({
@@ -256,7 +256,7 @@ async function applyDailyAddonAction(operation, analysis, now = new Date()) {
           errorMessage: "Recovery closed a stale daily add-on operation before balance reservation",
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
   }
 
@@ -276,7 +276,7 @@ async function applyDailyAddonAction(operation, analysis, now = new Date()) {
   return SubscriptionDailyAddonOperation.findOneAndUpdate(
     { _id: operation._id, status: { $in: ["started", "balance_reserved", "day_applied"] } },
     { $set: { status: targetStatus, [timestampField]: now, errorCode: null, errorMessage: null } },
-    { new: true }
+    { returnDocument: "after" }
   );
 }
 

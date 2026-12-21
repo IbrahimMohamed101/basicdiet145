@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": "^20.0.0"
+    "node": "^20.19.0"
   },
   "main": "src/index.js",
   "scripts": {
@@ -39,7 +39,7 @@
     "test:stacking-repeated-extras-read": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingRepeatedExtrasReadProjection.test.js",
     "test:subscription-promo-display": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionPromoDisplayContract.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/plansPromoOfferContract.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/promoDiscountScope.test.js",
     "test:stacking-production-rollout": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingProductionSafety.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingProductionRolloutEnablement.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingSecurityMatrix.test.js",
-    "test:subscription-payment-finalization": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionPaymentApplicationState.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingFinalizeRouter.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingPaidDraftOrchestrator.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionPaymentRecovery.test.js",
+    "test:subscription-payment-finalization": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionPaymentApplicationState.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingFinalizeRouter.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionStackingPaidDraftOrchestrator.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionPaymentRecovery.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/mongoTransactionStartGuard.test.js && NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/mongoTransactionStartGuard.integration.test.js",
     "test:checkout": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/helpers/resetCheckoutIntegrationDatabase.js && NODE_ENV=test NODE_OPTIONS=--require=./tests/helpers/checkoutIntegrationClock.js node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/checkout.integration.test.js",
     "test:checkout-concurrency": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/subscriptionCheckoutInvoiceConcurrency.test.js",
     "test:kitchen-preparation-contract": "NODE_ENV=test node -r ./tests/helpers/installMongoTestSafetyGuard.js tests/dashboardKitchenPreparationContract.test.js",
@@ -157,8 +157,8 @@
     "express-rate-limit": "^7.4.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
-    "mongodb": "^6.13.0",
-    "mongoose": "^8.10.0",
+    "mongodb": "^7.10.1",
+    "mongoose": "^9.13.6",
     "multer": "^2.4.0",
     "nodemailer": "^10.1.2",
     "swagger-jsdoc": "^6.2.8",

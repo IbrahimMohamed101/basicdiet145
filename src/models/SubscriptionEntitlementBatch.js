@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const BATCH_STATUSES = Object.freeze([
   "paid_scheduled",
@@ -126,7 +126,7 @@ const SubscriptionEntitlementBatchSchema = new mongoose.Schema(
   }
 );
 
-SubscriptionEntitlementBatchSchema.pre("validate", function validateBatch(next) {
+SubscriptionEntitlementBatchSchema.pre("validate", function validateBatch() {
   const effectiveStartMs = this.effectiveStartDate
     ? new Date(this.effectiveStartDate).getTime()
     : Number.NaN;
@@ -179,7 +179,6 @@ SubscriptionEntitlementBatchSchema.pre("validate", function validateBatch(next) 
     );
   }
 
-  next();
 });
 
 SubscriptionEntitlementBatchSchema.index(

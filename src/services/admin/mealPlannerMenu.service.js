@@ -242,7 +242,7 @@ async function ensureBuilderCategory({ key, dimension }) {
         isActive: true,
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 }
 
@@ -459,7 +459,7 @@ async function updateWhere(Model, id, extraQuery, payload) {
 
 async function softDelete(Model, id) {
   validateObjectId(id);
-  const row = await Model.findByIdAndUpdate(id, { $set: { isActive: false } }, { new: true });
+  const row = await Model.findByIdAndUpdate(id, { $set: { isActive: false } }, { returnDocument: "after" });
   if (!row) {
     throw new NotFoundError();
   }
@@ -472,7 +472,7 @@ async function softDeleteWhere(Model, id, extraQuery) {
   const row = await Model.findOneAndUpdate(
     { _id: id, ...extraQuery },
     { $set: { isActive: false } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!row) {
     throw new NotFoundError();

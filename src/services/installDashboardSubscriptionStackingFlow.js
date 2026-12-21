@@ -177,7 +177,7 @@ async function acquireStandaloneLease({
         },
       },
     },
-    { new: true, ...(session ? { session } : {}) }
+    { returnDocument: "after", ...(session ? { session } : {}) }
   );
   if (!leased) {
     const err = new Error("Another subscription is being added to this customer");

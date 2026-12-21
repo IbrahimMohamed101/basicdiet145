@@ -127,7 +127,7 @@ function createUpdateStub({ paymentPending = false, counters }) {
             : { status: "none", amountHalala: 0, currency: "SAR" },
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     return {
       ok: true,

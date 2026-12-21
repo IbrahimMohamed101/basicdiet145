@@ -239,7 +239,7 @@ async function fulfillSubscriptionDay({ subscriptionId, date, dayId, session, ac
           fulfilledSnapshot,
         },
       },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
 
   if (!updatedDay) {
@@ -381,7 +381,7 @@ async function fulfillSubscriptionPickupRequest({ requestId, actorId = null, ses
         settledAt: now,
       },
     },
-    { new: true, session }
+    { returnDocument: "after", session }
   );
 
   if (!updated) {

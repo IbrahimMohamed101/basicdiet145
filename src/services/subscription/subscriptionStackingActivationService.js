@@ -189,7 +189,7 @@ function defaultRuntime() {
       return Subscription.findOneAndUpdate(
         { _id: containerId, status: "active" },
         { $set: update },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async updateDraftCompleted({ draftId, containerId, now, session, paymentId, userId }) {
@@ -208,7 +208,7 @@ function defaultRuntime() {
             failureReason: "",
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     async linkPayment({ paymentId, containerId, draftId, session }) {
@@ -222,7 +222,7 @@ function defaultRuntime() {
             applied: true,
           },
         },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
     },
     consumePromoReservation: (draftId, subscriptionId, options) => (

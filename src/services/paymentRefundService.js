@@ -99,7 +99,7 @@ async function acquireRefundLedgerLock(paymentId, operationKey) {
           },
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (locked) return;
     if (attempt < REFUND_LEDGER_LOCK_RETRIES - 1) {

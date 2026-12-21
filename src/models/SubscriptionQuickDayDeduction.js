@@ -1,6 +1,6 @@
 "use strict";
 
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const ActivityLog = require("./ActivityLog");
 
 const { DAILY_DEDUCTION_ACTION } = require("../services/dashboard/manualDeduction/constants");

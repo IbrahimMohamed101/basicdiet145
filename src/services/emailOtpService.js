@@ -177,7 +177,7 @@ async function requestEmailOtp({
   await EmailOtpChallenge.findOneAndUpdate(
     { lookupKey },
     { $set: payload },
-    { upsert: true, setDefaultsOnInsert: true, new: true }
+    { upsert: true, setDefaultsOnInsert: true, returnDocument: "after" }
   );
 
   try {

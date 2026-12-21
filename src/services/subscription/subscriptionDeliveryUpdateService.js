@@ -387,7 +387,7 @@ async function performDeliveryDetailsUpdateForDate({ userId, subscriptionId, dat
   const updatedDay = await SubscriptionDay.findOneAndUpdate(
     { subscriptionId, date },
     { $set: update },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 
   return { ok: true, subscriptionId: sub.id, date, updatedDay };

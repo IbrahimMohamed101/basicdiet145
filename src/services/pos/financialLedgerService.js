@@ -83,7 +83,7 @@ async function nextNumber(session, kind) {
   const production = isProductionDocument();
   const counter = await PosCounter.findOneAndUpdate(
     { _id: production ? "production-" + kind : kind }, { $inc: { sequence: 1 } },
-    { session, upsert: true, new: true }
+    { session, upsert: true, returnDocument: "after" }
   ).lean();
   if (!Number.isSafeInteger(counter.sequence) || counter.sequence < 1
     || counter.sequence > 999999999) malformed("عداد الفواتير تجاوز الحد الآمن.");
@@ -146,7 +146,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
         // this sale's catalog read. It does not bump the published revision.
         const catalog = await PosCatalog.findOneAndUpdate(
           { _id: "pos-menu", publishedRevision: intent.revision },
-          { $inc: { saleFence: 1 } }, { session, new: true }
+          { $inc: { saleFence: 1 } }, { session, returnDocument: "after" }
         ).lean();
         if (!catalog) {
           throw new PosFinancialError("POS_CATALOG_CONFLICT",

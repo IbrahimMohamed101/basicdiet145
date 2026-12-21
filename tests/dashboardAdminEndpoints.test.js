@@ -116,7 +116,7 @@ async function seedBaseData() {
   await Setting.findOneAndUpdate(
     { key: "delivery_windows" },
     { $set: { key: "delivery_windows", value: ["16:00-18:00", "18:00-20:00"] } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 
   const user = await User.create({
@@ -962,7 +962,7 @@ async function main() {
     await Setting.findOneAndUpdate(
       { key: "premium_price" },
       { $set: { key: "premium_price", value: 33 } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     );
     res = await api.get("/api/dashboard/settings").set(adminHeaders);
     expectStatus(res, 200, "get dashboard settings");

@@ -188,7 +188,7 @@ async function applyPaidOrderPayment({ order, payment, providerInvoice, source =
         ...(providerInvoiceId ? { providerInvoiceId } : {}),
       },
     },
-    { new: true, session }
+    { returnDocument: "after", session }
   );
 
   const latestPayment = claim || await Payment.findById(payment._id).session(session);
@@ -520,7 +520,7 @@ async function applyOrderWebhookInvoice({ providerInvoice, eventType }) {
               ...(providerInvoiceId ? { providerInvoiceId } : {}),
             },
           },
-          { new: true, session }
+          { returnDocument: "after", session }
         );
 
         if (!claim) return { alreadyProcessed: true };

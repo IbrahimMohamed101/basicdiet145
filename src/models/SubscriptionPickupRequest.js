@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 
 const SUBSCRIPTION_PICKUP_REQUEST_STATUSES = [
   "locked",

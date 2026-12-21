@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require("../config/mongooseCompat");
 const { DASHBOARD_ROLES } = require("../constants/dashboardRoles");
 
 const DashboardUserSchema = new mongoose.Schema(

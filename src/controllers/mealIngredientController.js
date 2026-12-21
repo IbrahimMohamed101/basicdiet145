@@ -119,7 +119,7 @@ async function updateIngredient(req, res) {
     if (sortOrder !== undefined) update.sortOrder = Number(sortOrder);
     if (isActive !== undefined) update.isActive = Boolean(isActive);
 
-    const ingredient = await MealIngredient.findByIdAndUpdate(id, update, { new: true });
+    const ingredient = await MealIngredient.findByIdAndUpdate(id, update, { returnDocument: "after" });
     if (!ingredient) {
       return errorResponse(res, 404, "NOT_FOUND", "Ingredient not found");
     }

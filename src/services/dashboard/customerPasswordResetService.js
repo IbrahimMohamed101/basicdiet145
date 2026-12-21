@@ -134,7 +134,7 @@ async function resetCustomerPasswordDirect({ id, reason, actorId, actorRole }) {
         temporaryPasswordGeneration: 1,
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (!updatedUser) {

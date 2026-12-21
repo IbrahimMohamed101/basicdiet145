@@ -199,7 +199,7 @@ async function prepareDeliveryAddon({
         preparedBy: actorId ? id(actorId) : "",
         preparedByRole: role,
       },
-    }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
+    }, { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }).lean();
   } catch (e) {
     if (e.code !== 11000) throw e;
     op = await SubscriptionDailyAddonOperation.findOne(opQuery).lean();
@@ -245,7 +245,7 @@ async function prepareDeliveryAddon({
     date: today,
     status: { $in: [...PREPARABLE_STATUSES] },
     "addonSelections.dailyAllocationKey": { $ne: allocationKey },
-  }, { $push: { addonSelections: selection } }, { new: true }).lean();
+  }, { $push: { addonSelections: selection } }, { returnDocument: "after" }).lean();
 
   if (!updated) {
     const latest = await SubscriptionDay.findById(day._id).lean();

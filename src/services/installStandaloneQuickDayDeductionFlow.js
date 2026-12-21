@@ -82,7 +82,7 @@ async function acquireLease(subscriptionId, key) {
       acquiredAt: now,
       expiresAt: new Date(now.getTime() + LEASE_MS),
     } } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!leased) throw qerr("QUICK_DEDUCTION_BUSY", "Another subscription update is already running for this customer", 409);
   return { subscriptionId: String(subscriptionId), token };
@@ -167,7 +167,7 @@ async function applyBatch(input, businessDate, mealsPerDay, mealsToDeduct, actor
         ] },
       } },
     ],
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (batch) return { batch, journal: findJournal(batch, input.idempotencyKey), idempotent: false };
@@ -229,7 +229,7 @@ async function ensureAllocations(subscription, batch, businessDate, mealsToDeduc
     let row;
     try {
       row = await SubscriptionEntitlementAllocation.findOneAndUpdate(
-        { allocationKey }, { $setOnInsert: payload }, { new: true, upsert: true, setDefaultsOnInsert: true }
+        { allocationKey }, { $setOnInsert: payload }, { returnDocument: "after", upsert: true, setDefaultsOnInsert: true }
       ).lean();
     } catch (error) {
       if (!(error && error.code === 11000)) throw error;
@@ -259,7 +259,7 @@ async function reconcile(subscriptionId, businessDate) {
   const updated = await Subscription.findOneAndUpdate(
     { _id: subscriptionId, status: { $ne: "canceled" } },
     { $set: { ...mirror, status } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!updated) throw qerr("STACKING_CONTAINER_UPDATE_CONFLICT", "Subscription changed while the deduction was being reconciled", 409);
   return { container: updated };
