@@ -10,4 +10,7 @@ const mongoose = require("mongoose");
 // cancellation, ...), with the same behaviour as Mongoose 8.
 mongoose.set("updatePipeline", true);
 
+// Driver 7 rejects concurrent first commands in a transaction; see the guard.
+require("./mongoTransactionStartGuard").installMongoTransactionStartGuard();
+
 module.exports = mongoose;
