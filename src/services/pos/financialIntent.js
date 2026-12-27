@@ -33,13 +33,20 @@ function normalizeSaleIntent(body) {
   const restaurant = channel === "restaurant";
   const tender = restaurant ? {
     method: body.tender?.method,
-    ...(body.tender?.method === "cash" ? { receivedHalalas: body.tender.receivedHalalas } : {}),
+    ...(["cash", "split"].includes(body.tender?.method) ? { receivedHalalas: body.tender.receivedHalalas } : {}),
+    // Only the network part is taken from the client; the cash part is always
+    // what remains of the server-priced total.
+    ...(body.tender?.method === "split" ? { networkHalalas: body.tender.networkHalalas } : {}),
   } : null;
   if (restaurant) {
-    if (!["cash", "network"].includes(tender.method)
-      || (tender.method === "cash" && (!Number.isSafeInteger(tender.receivedHalalas)
+    if (!["cash", "network", "split"].includes(tender.method)
+      || (tender.method !== "network" && (!Number.isSafeInteger(tender.receivedHalalas)
         || tender.receivedHalalas < 0 || tender.receivedHalalas > 1_000_000_000))) {
       deny("اختر كاش أو شبكة وأدخل المبلغ المستلم بالهللة عند الدفع النقدي.");
+    }
+    if (tender.method === "split" && (!Number.isSafeInteger(tender.networkHalalas)
+      || tender.networkHalalas < 1 || tender.networkHalalas > 1_000_000_000)) {
+      deny("أدخل المبلغ المدفوع بالشبكة بالهللة عند تقسيم الدفع.");
     }
   } else if (!["paid", "cash"].includes(body.appPaymentStatus)) {
     deny("حدد حالة دفع التطبيق مدفوع أو كاش.");

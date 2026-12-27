@@ -52,6 +52,24 @@ test("POS G2: 3 sales, partial refund and two dashboard subscriptions reconcile 
   assert.equal(short.localDifferenceHalala, -1);
 });
 
+test("POS G2: a split payment feeds the drawer and the network separately", () => {
+  const sale = { _id: "split1", channel: "restaurant",
+    tender: { method: "split", cashHalalas: 800, networkHalalas: 2000, receivedHalalas: 1000, changeHalalas: 200 },
+    totals: { grossHalalas: 2800, vatHalalas: 365 } };
+  const run = (invoices, refunds = []) => summarizeExpectedTotals({
+    businessDate: "2026-11-08", invoices, refunds, relatedInvoices: [], payments: [] });
+  const totals = run([sale]);
+  assert.equal(totals.pos.restaurantCashHalalas, 800);
+  assert.equal(totals.pos.restaurantNetworkHalalas, 2000);
+  assert.equal(totals.expected.totalHalalas, 2800);
+  assert.equal(reconcileCountedWithServer({ cashHalala: 800, cardHalala: 2000 }, totals).localDifferenceHalala, 0);
+  const refunded = run([sale], [{ invoiceId: "split1", method: "cash", totals: { grossHalalas: 300, vatHalalas: 39 } }]);
+  assert.equal(refunded.pos.restaurantCashHalalas, 500);
+  assert.equal(refunded.pos.restaurantNetworkHalalas, 2000);
+  assert.throws(() => run([{ ...sale, tender: { ...sale.tender, cashHalalas: 700 } }]), /split tender/);
+  assert.throws(() => run([{ ...sale, tender: { method: "split" } }]), TypeError);
+});
+
 test("POS G2: app refund on a previous-day invoice adjusts current-day channel receivable", () => {
   const totals = summarizeExpectedTotals({
     businessDate: "2026-11-08", invoices: [],

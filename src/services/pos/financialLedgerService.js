@@ -156,17 +156,26 @@ async function issueStagingInvoice(req, body, key, options = {}) {
           cashierDiscountCapHalalas: null,
         });
         const due = priced.totals.grossHalalas;
-        let tender, ledgerType, received = null, change = null;
+        let tender, ledgerType, received = null, change = null, split = null;
         if (intent.channel === "restaurant") {
           if (intent.tender.method === "cash") {
             received = intent.tender.receivedHalalas;
             if (received < due) malformed("المبلغ النقدي المستلم أقل من إجمالي الفاتورة.");
             change = received - due;
             ledgerType = "restaurant_cash";
+          } else if (intent.tender.method === "split") {
+            const networkHalalas = intent.tender.networkHalalas;
+            const cashHalalas = due - networkHalalas;
+            if (cashHalalas < 1) malformed("مبلغ الشبكة لازم يكون أقل من إجمالي الفاتورة عند تقسيم الدفع.");
+            received = intent.tender.receivedHalalas;
+            if (received < cashHalalas) malformed("المبلغ النقدي المستلم أقل من الجزء المطلوب كاش.");
+            change = received - cashHalalas;
+            ledgerType = "restaurant_split";
+            split = { cashHalalas, networkHalalas };
           } else {
             ledgerType = "restaurant_network";
           }
-          tender = { method: intent.tender.method, receivedHalalas: received, changeHalalas: change };
+          tender = { method: intent.tender.method, receivedHalalas: received, changeHalalas: change, ...split };
         } else {
           ledgerType = "app_receivable";
           tender = { method: "app_receivable", reportedStatus: intent.appPaymentStatus };
@@ -193,7 +202,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
         await PosLedger.create([{
           invoiceId: invoice._id, invoiceNumber: invoice.number,
           type: ledgerType, amountHalalas: due,
-          amountReceivedHalalas: received, cashChangeHalalas: change,
+          amountReceivedHalalas: received, cashChangeHalalas: change, ...split,
           channel: intent.channel, externalPaymentStatus: intent.appPaymentStatus ?? null,
           recordedAt: now, businessDate: businessDate,
         }], { session });
@@ -208,7 +217,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
         const audit = [{ event: "POS_SALE_ISSUED", invoiceId: invoice._id,
           actor, at: now, details: {
             number: invoice.number, channel: intent.channel, totalHalalas: due,
-            tender: ledgerType, publishedRevision: intent.revision,
+            tender: ledgerType, ...split, publishedRevision: intent.revision,
           } }];
         for (const line of priced.lines) {
           if (line.lineDiscountHalalas > 0) audit.push({

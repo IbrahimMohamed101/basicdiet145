@@ -135,6 +135,28 @@ test("F replica: real Mongo transactions and idempotent sale/refund lifecycle", 
     assert.equal(app.invoice.tender.method, "app_receivable");
     assert.equal(app.invoice.tender.reportedStatus, "paid");
 
+    // Split tender: the server derives the cash part from its own total.
+    const splitSale = await issueStagingInvoice(actor, saleRequest(newRev, {
+      tender: { method: "split", networkHalalas: 300, receivedHalalas: 200, cashHalalas: 1 },
+    }), key(60), opts);
+    assert.deepEqual(splitSale.invoice.tender, {
+      method: "split", receivedHalalas: 200, changeHalalas: 50, cashHalalas: 150, networkHalalas: 300 });
+    const splitLedger = await PosLedger.findOne({ invoiceId: splitSale.invoice._id }).lean();
+    assert.equal(splitLedger.type, "restaurant_split");
+    assert.equal(splitLedger.cashHalalas + splitLedger.networkHalalas, splitLedger.amountHalalas);
+    assert.equal(splitLedger.cashChangeHalalas, 50);
+    const beforeRejects = await PosInvoice.countDocuments({});
+    for (const [n, tender, message] of [
+      [61, { method: "split", networkHalalas: 450, receivedHalalas: 0 }, /أقل من إجمالي الفاتورة/],
+      [62, { method: "split", networkHalalas: 300, receivedHalalas: 149 }, /الجزء المطلوب كاش/],
+      [63, { method: "split", receivedHalalas: 450 }, /المدفوع بالشبكة/],
+    ]) {
+      await assert.rejects(issueStagingInvoice(actor, saleRequest(newRev, { tender }), key(n), opts), message);
+    }
+    assert.equal(await PosInvoice.countDocuments({}), beforeRejects);
+    const plainLedger = await PosLedger.findOne({ invoiceId: created.invoice._id }).lean();
+    assert.equal("cashHalalas" in plainLedger, false);
+
     // Quantity 3 refund in three parts: last document takes exact balance.
     const pricedThree = await issueStagingInvoice(actor, saleRequest(newRev, {
       items: [{ productId: "water", variantId: "bottle", quantity: 3, addons: [] }],
