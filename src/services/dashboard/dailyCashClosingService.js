@@ -304,6 +304,17 @@ function inputSnapshot(closing) {
   };
 }
 
+// A submitted closing is frozen, but the cashier can still sell on that day.
+// Report what the snapshot misses instead of letting it disappear silently.
+async function posMovementsAfterClosing(date, closing, frozen) {
+  if (!closing || closing.status === "draft" || closing.snapshot?.closingVersion !== POS || !frozen?.pos) return null;
+  const { pos } = await expectedTotals(date);
+  const invoiceCount = pos.invoiceCount - frozen.pos.invoiceCount;
+  const refundCount = pos.refundCount - frozen.pos.refundCount;
+  return invoiceCount || refundCount
+    ? { invoiceCount, refundCount, netHalalas: pos.netHalalas - frozen.pos.netHalalas } : null;
+}
+
 async function buildClosingView(closing, date) {
   const values = closing ? inputSnapshot(closing) : {
     channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
@@ -320,6 +331,7 @@ async function buildClosingView(closing, date) {
     status: closing ? closing.status : "new",
     ...values,
     ...calculations,
+    posAfterClosing: await posMovementsAfterClosing(date, closing, calculations.expectedTotals),
     submittedAt: closing?.submittedAt || null,
     approvedAt: closing?.approvedAt || null,
     history: closing?.history || [],

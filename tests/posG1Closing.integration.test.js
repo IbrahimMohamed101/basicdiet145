@@ -299,3 +299,86 @@ test("G1 real isolated rs0: POS submit/return/approve, frozen snapshots, legacy 
     }
   }
 });
+test("D-099 real rs0: admin activation, channel names, blocked manual duplicates and sales after closing", async () => {
+  const uri = process.env.MONGO_URI_TEST || "";
+  if (!/^mongodb:\/\/127\.0\.0\.1:27017\/basicdiet_pos_g1_ci_test\?replicaSet=rs0$/.test(uri)) {
+    throw new Error("G1 refuses all non-disposable local replica databases");
+  }
+  const PosCatalog = require("../src/models/PosCatalog");
+  const { closingActivationState, activatePosClosing } = require("../src/services/pos/posClosingActivation");
+  const { getBusinessDateAt } = require("../src/services/pos/businessDaySetting");
+  const testOnly = { testOnly: true };
+  const shift = (date, days) => new Date(Date.parse(date + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  let server;
+  try {
+    await mongoose.connection.dropDatabase();
+    const today = await getBusinessDateAt();
+    const users = {}, tokens = {};
+    for (const role of ["cashier", "admin"]) {
+      users[role] = await DashboardUser.create({ email: role + "@d099-ci.invalid", name: role,
+        passwordHash: "not-a-production-credential", role, isActive: true });
+      tokens[role] = issueDashboardAccessToken(users[role]);
+    }
+    server = await start();
+    const call = async (role, method, path, payload) => {
+      const result = await fetch(server.base + "/api/dashboard/daily-closings/" + path, { method,
+        headers: { Authorization: "Bearer " + tokens[role], "content-type": "application/json" },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+      return { status: result.status, json: await result.json() };
+    };
+    const sale = (n, channel, method, gross) => PosInvoice.collection.insertOne({ number: "STG-D099-" + n,
+      idempotencyKey: "d099-synthetic-" + n, channel, tender: { method },
+      totals: { grossHalalas: gross, vatHalalas: 0 }, businessDate: today, issuedAt: new Date() });
+
+    assert.equal((await closingActivationState(today, testOnly)).code, "POS_CLOSING_NO_INVOICES");
+    await sale(1, "restaurant", "cash", 5000);
+    await sale(2, "jahez", "app_receivable", 2500);
+    await PosCatalog.collection.insertOne({ _id: "pos-menu", revision: 1, publishedRevision: 1,
+      published: { channels: [{ id: "restaurant", label: "المطعم" }, { id: "jahez", label: "جاهز" }], categories: [], products: [] } });
+
+    // Outside Production/Staging the HTTP route itself must stay closed.
+    assert.equal((await call("cashier", "GET", today)).json.data.posActivation, undefined);
+    assert.equal((await call("admin", "GET", today)).json.data.posActivation.code, "POS_CLOSING_POS_DISABLED");
+    assert.equal((await call("cashier", "POST", today + "/activate-pos", {})).status, 403);
+    assert.equal((await call("admin", "POST", today + "/activate-pos", {})).status, 409);
+
+    assert.equal((await closingActivationState(shift(today, -1), testOnly)).code, "POS_CLOSING_NO_INVOICES");
+    assert.equal((await closingActivationState(shift(today, 2), testOnly)).code, "POS_CLOSING_DATE_TOO_LATE");
+    await assert.rejects(activatePosClosing({ startDate: today, actorId: users.cashier._id }, testOnly), { status: 403 });
+    await DailyCashClosing.create({ businessDate: today, createdBy: users.admin._id });
+    await assert.rejects(activatePosClosing({ startDate: today, actorId: users.admin._id }, testOnly),
+      { status: 409, code: "POS_CLOSING_SAVED_CLOSING_EXISTS" });
+    await DailyCashClosing.deleteMany({});
+    assert.equal(await resolveClosingVersion(today), "LEGACY_V1");
+    assert.equal((await closingActivationState(today, testOnly)).available, true);
+    await activatePosClosing({ startDate: today, actorId: users.admin._id }, testOnly);
+    assert.equal(await resolveClosingVersion(shift(today, -1)), "LEGACY_V1");
+    assert.equal(await resolveClosingVersion(today), "POS_V2");
+    assert.equal(await ActivityLog.countDocuments({ action: "pos_closing_start_date_scheduled", byRole: "admin" }), 1);
+    await assert.rejects(activatePosClosing({ startDate: today, actorId: users.admin._id }, testOnly),
+      { code: "POS_CLOSING_ALREADY_SCHEDULED" });
+
+    const view = (await call("cashier", "GET", today)).json.data;
+    assert.equal(view.closingVersion, "POS_V2");
+    assert.deepEqual(view.expectedTotals.pos.channels.map(row => [row.id, row.label, row.netHalalas]),
+      [["restaurant", "المطعم", 5000], ["jahez", "جاهز", 2500]]);
+    for (const name of ["جاهز", "Jahez", "هنجر", "كيتا"]) {
+      const refused = await call("cashier", "PUT", today, { ...body(5000, 0),
+        channels: { other: [{ name, reference: "X-1", amountHalala: 100 }] } });
+      assert.equal(refused.json.code, "MANUAL_CHANNEL_RECORDED_IN_POS", name);
+    }
+    assert.equal((await call("cashier", "PUT", today, body(5000, 0))).status, 201);
+    const submitted = await call("cashier", "POST", today + "/submit", {});
+    assert.equal(submitted.status, 200);
+    assert.equal(submitted.json.data.posAfterClosing, null);
+    await sale(3, "restaurant", "cash", 1200);
+    const later = (await call("admin", "GET", today)).json.data;
+    assert.deepEqual(later.posAfterClosing, { invoiceCount: 1, refundCount: 0, netHalalas: 1200 });
+    assert.equal(later.expectedTotals.pos.invoiceCount, 2, "the frozen closing itself does not move");
+  } finally {
+    if (server) await server.close();
+    await mongoose.connection.dropDatabase().catch(() => {});
+    await mongoose.disconnect();
+  }
+});

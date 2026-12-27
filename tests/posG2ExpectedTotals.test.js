@@ -113,3 +113,30 @@ test("D-091: 23:59, 00:01, 03:59 and 04:00 Riyadh with 04:00 cutoff and default 
   assert.throws(() => boundsForBusinessDate("2026-11-08", "24:00"), /Invalid/);
   assert.throws(() => businessDateAt(new Date(), "4:00"), /Invalid/);
 });
+
+test("D-099: per-channel rows add up and an app refund paid from the drawer reduces cash, not the receivable", () => {
+  const sale = (_id, channel, method, gross, extra = {}) => ({ _id, channel,
+    tender: { method, ...extra }, totals: { grossHalalas: gross, vatHalalas: 0 } });
+  const refund = (invoiceId, method, gross) => ({ invoiceId, method, totals: { grossHalalas: gross, vatHalalas: 0 } });
+  const totals = summarizeExpectedTotals({ businessDate: "2026-12-27", relatedInvoices: [],
+    invoices: [sale("r1", "restaurant", "cash", 5000), sale("r2", "restaurant", "network", 3000),
+      sale("r3", "restaurant", "split", 2800, { cashHalalas: 800, networkHalalas: 2000 }),
+      sale("h1", "hungerstation", "app_receivable", 4000), sale("h2", "hungerstation", "app_receivable", 1000),
+      sale("j1", "jahez", "app_receivable", 2500), sale("k1", "keeta", "app_receivable", 6000)],
+    refunds: [refund("r1", "cash", 500), refund("h1", "external", 700),
+      refund("k1", "cash", 600), refund("k1", "network", 400)],
+    payments: [{ source: "dashboard_subscription_cash", amount: 10000 }] });
+  assert.deepEqual(totals.pos.channels, [
+    { id: "restaurant", invoiceCount: 3, grossHalalas: 10800, refundCount: 1, refundsHalalas: 500, netHalalas: 10300 },
+    { id: "hungerstation", invoiceCount: 2, grossHalalas: 5000, refundCount: 1, refundsHalalas: 700, netHalalas: 4300 },
+    { id: "jahez", invoiceCount: 1, grossHalalas: 2500, refundCount: 0, refundsHalalas: 0, netHalalas: 2500 },
+    { id: "keeta", invoiceCount: 1, grossHalalas: 6000, refundCount: 2, refundsHalalas: 1000, netHalalas: 5000 },
+  ]);
+  assert.equal(totals.pos.channels.reduce((sum, row) => sum + row.netHalalas, 0), totals.pos.netHalalas);
+  assert.deepEqual(totals.pos.appReceivableByChannelHalalas, { hungerstation: 4300, jahez: 2500, keeta: 6000 });
+  assert.equal(totals.expected.cashHalalas, 5000 + 800 - 500 - 600 + 10000);
+  assert.equal(totals.expected.networkHalalas, 3000 + 2000 - 400);
+  assert.equal(totals.expected.appReceivableHalalas, 12800);
+  // Where the refund came from never changes the day's overall total.
+  assert.equal(totals.expected.totalHalalas, totals.pos.netHalalas + 10000);
+});

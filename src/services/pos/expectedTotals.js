@@ -3,6 +3,7 @@
 const PosInvoice = require("../../models/PosInvoice");
 const PosRefund = require("../../models/PosRefund");
 const Payment = require("../../models/Payment");
+const PosCatalog = require("../../models/PosCatalog");
 const { getBusinessDayBounds } = require("./businessDaySetting");
 
 function amount(value) {
@@ -31,11 +32,18 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
   const salesById = new Map([...relatedInvoices, ...invoices]
     .map(invoice => [String(invoice._id), invoice]));
   const perChannel = {};
+  const channelRows = {};
+  const channelRow = (id) => channelRows[id] || (channelRows[id] = {
+    id, invoiceCount: 0, grossHalalas: 0, refundCount: 0, refundsHalalas: 0, netHalalas: 0 });
   const byCollector = {};
   let restaurantCashHalalas = 0;
   let restaurantNetworkHalalas = 0;
   let restaurantExternalRefundHalalas = 0;
   let appReceivableHalalas = 0;
+  // Money handed back from the drawer/terminal for an app order. The app still
+  // owes the sale, so this reduces cash/network and never the receivable.
+  let appRefundCashHalalas = 0;
+  let appRefundNetworkHalalas = 0;
   let posGrossHalalas = 0;
   let posRefundHalalas = 0;
   let posVatHalalas = 0;
@@ -45,6 +53,9 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
     const gross = amount(invoice.totals?.grossHalalas);
     posGrossHalalas = checkedAdd(posGrossHalalas, gross);
     posVatHalalas = checkedAdd(posVatHalalas, amount(invoice.totals?.vatHalalas ?? 0));
+    const row = channelRow(String(invoice.channel));
+    row.invoiceCount += 1;
+    row.grossHalalas = checkedAdd(row.grossHalalas, gross);
     if (invoice.channel !== "restaurant") {
       pushAmount(perChannel, String(invoice.channel), gross);
       appReceivableHalalas = checkedAdd(appReceivableHalalas, gross);
@@ -73,9 +84,20 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       unknownRefunds += 1;
       continue;
     }
+    const row = channelRow(String(invoice.channel));
+    row.refundCount += 1;
+    row.refundsHalalas = checkedAdd(row.refundsHalalas, gross);
     if (invoice.channel !== "restaurant") {
-      pushAmount(perChannel, String(invoice.channel), -gross);
-      appReceivableHalalas = checkedAdd(appReceivableHalalas, -gross);
+      if (refund.method === "cash") {
+        appRefundCashHalalas = checkedAdd(appRefundCashHalalas, gross);
+      } else if (refund.method === "network") {
+        appRefundNetworkHalalas = checkedAdd(appRefundNetworkHalalas, gross);
+      } else if (refund.method === "external") {
+        pushAmount(perChannel, String(invoice.channel), -gross);
+        appReceivableHalalas = checkedAdd(appReceivableHalalas, -gross);
+      } else {
+        throw new TypeError("Unknown POS refund method");
+      }
     } else if (refund.method === "cash") {
       restaurantCashHalalas = checkedAdd(restaurantCashHalalas, -gross);
     } else if (refund.method === "network") {
@@ -106,8 +128,10 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       byCollector[collector].cashHalalas = checkedAdd(byCollector[collector].cashHalalas, gross);
     else byCollector[collector].visaHalalas = checkedAdd(byCollector[collector].visaHalalas, gross);
   }
-  const expectedCashHalalas = checkedAdd(restaurantCashHalalas, subscriptionCashHalalas);
-  const expectedNetworkHalalas = checkedAdd(restaurantNetworkHalalas, subscriptionVisaHalalas);
+  const expectedCashHalalas = checkedAdd(
+    checkedAdd(restaurantCashHalalas, subscriptionCashHalalas), -appRefundCashHalalas);
+  const expectedNetworkHalalas = checkedAdd(
+    checkedAdd(restaurantNetworkHalalas, subscriptionVisaHalalas), -appRefundNetworkHalalas);
   const totalPosNetHalalas = checkedAdd(posGrossHalalas, -posRefundHalalas);
   const expectedTotalHalalas = checkedAdd(
     checkedAdd(expectedCashHalalas, expectedNetworkHalalas),
@@ -120,6 +144,10 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       netHalalas: totalPosNetHalalas, vatHalalas: posVatHalalas,
       restaurantCashHalalas, restaurantNetworkHalalas, restaurantExternalRefundHalalas,
       appReceivableHalalas, appReceivableByChannelHalalas: perChannel,
+      appRefundCashHalalas, appRefundNetworkHalalas,
+      channels: Object.values(channelRows)
+        .map(row => ({ ...row, netHalalas: checkedAdd(row.grossHalalas, -row.refundsHalalas) }))
+        .sort((a, b) => (b.id === "restaurant") - (a.id === "restaurant") || (a.id < b.id ? -1 : 1)),
       unresolvedRefundInvoiceCount: unknownRefunds,
     },
     subscriptions: {
@@ -164,7 +192,16 @@ async function expectedTotals(businessDate) {
     error.code = "POS_REFUND_ORPHANED";
     throw error;
   }
+  // Same names the cashier sees; frozen with the snapshot on submit.
+  const labels = new Map((await publishedPosChannels()).map(row => [row.id, row.label]));
+  result.pos.channels = result.pos.channels.map(row => ({ ...row, label: labels.get(row.id) || null }));
   return result;
 }
 
-module.exports = { expectedTotals, summarizeExpectedTotals };
+async function publishedPosChannels() {
+  const catalog = await PosCatalog.findById("pos-menu").select("published.channels").lean();
+  const channels = catalog?.published?.channels;
+  return Array.isArray(channels) ? channels : [];
+}
+
+module.exports = { expectedTotals, publishedPosChannels, summarizeExpectedTotals };
