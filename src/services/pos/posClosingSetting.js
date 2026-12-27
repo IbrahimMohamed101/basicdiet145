@@ -67,8 +67,11 @@ function assertStagingSeedRuntime(options = {}) {
     mongoose.connection.name === "basicdiet_pos_g1_ci_test" &&
     mongoose.connection.host === "127.0.0.1";
   if (localDisposableRs0) return;
-  const approvedProduction = options.productionApproved === true &&
-    process.env.POS_CLOSING_ACTIVATION_APPROVED === "true" &&
+  // D-099: a signed-in admin confirming on the closing page is an approval equal
+  // to the operator CLI's flag; database, host and POS gates stay the same.
+  const approved = options.adminConfirmed === true ||
+    (options.productionApproved === true && process.env.POS_CLOSING_ACTIVATION_APPROVED === "true");
+  const approvedProduction = approved &&
     process.env.POS_PRODUCTION_ENABLED === "true" &&
     process.env.NODE_ENV === "production" &&
     mongoose.connection.name === "test" &&

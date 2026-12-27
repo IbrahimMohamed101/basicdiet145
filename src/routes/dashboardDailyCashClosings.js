@@ -6,6 +6,8 @@ const { dashboardAuthMiddleware, dashboardRoleMiddleware } = require("../middlew
 const { isValidKSADateString } = require("../utils/date");
 const closingService = require("../services/dashboard/dailyCashClosingService");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../services/pos/posClosingSetting");
+const { publishedPosChannels } = require("../services/pos/expectedTotals");
+const { closingActivationState, activatePosClosing } = require("../services/pos/posClosingActivation");
 const asyncHandler = require("../middleware/asyncHandler");
 
 const router = Router();
@@ -29,7 +31,17 @@ function text(value, limit, key) {
   if (normalized.length > limit) throw fail(400, "INVALID_FIELD", `${key} too long`);
   return normalized;
 }
-function parsePayload(body, version) {
+const channelKey = (value) => String(value || "").toLowerCase().replace(/\s+/gu, "");
+const POS_CHANNEL_NAMES = ["restaurant", "therestaurant", "hungerstation", "keeta", "المطعم",
+  "مطعم", "هنجرستيشن", "هنقرستيشن", "هنجر", "كيتا"];
+// Every channel on the cashier's menu is already counted from its invoices.
+async function posOwnedChannelNames(version) {
+  if (version !== POS) return new Set();
+  const published = await publishedPosChannels();
+  return new Set([...POS_CHANNEL_NAMES,
+    ...published.flatMap(row => [channelKey(row.id), channelKey(row.label)])].filter(Boolean));
+}
+function parsePayload(body, version, posOwned = new Set()) {
   if (!body || typeof body !== "object" || Array.isArray(body))
     throw fail(400, "INVALID_INPUT", "Expected a closing object");
   const c = body.channels, p = body.collections;
@@ -43,10 +55,8 @@ function parsePayload(body, version) {
     const reference = version === POS ? text(item?.reference, 120, "other channel reference") : (typeof item?.reference === "string" ? text(item.reference, 120, "other channel reference") : "");
     if (version === POS && !reference) throw fail(400, "OTHER_CHANNEL_REFERENCE_REQUIRED", "Other POS channels require a reference");
     if (version === POS) {
-      const normalized = name.toLowerCase().replace(/\s+/gu, "");
-      if (["restaurant", "therestaurant", "hungerstation", "keeta", "المطعم",
-        "مطعم", "هنجرستيشن", "كيتا"].includes(normalized)) {
-        throw fail(400, "MANUAL_CHANNEL_RECORDED_IN_POS", "POS-managed channels cannot be entered as other channels");
+      if (posOwned.has(channelKey(name))) {
+        throw fail(400, "MANUAL_CHANNEL_RECORDED_IN_POS", `«${name}» محسوبة تلقائيًا من فواتير الكاشير؛ متضيفهاش يدوي`);
       }
     }
     return { name, reference, amountHalala: money(item?.amountHalala, "other channel amount") };
@@ -106,14 +116,24 @@ function handle(fn) {
 router.get("/:date", handle(async (req, res) => {
   const date = dateParam(req);
   const closing = await DailyCashClosing.findOne({ businessDate: date }).lean();
-  res.json({ status: true, data: await closingService.buildClosingView(closing, date) });
+  const data = await closingService.buildClosingView(closing, date);
+  if (data.closingVersion === LEGACY && !closing && ["admin", "superadmin"].includes(req.dashboardUserRole)) {
+    data.posActivation = await closingActivationState(date);
+  }
+  res.json({ status: true, data });
+}));
+
+router.post("/:date/activate-pos", dashboardRoleMiddleware(["admin"]), handle(async (req, res) => {
+  const date = dateParam(req);
+  await activatePosClosing({ startDate: date, actorId: req.dashboardUserId });
+  res.json({ status: true, data: await closingService.buildClosingView(null, date) });
 }));
 
 router.put("/:date", handle(async (req, res) => {
   const date = dateParam(req);
   const existingVersion = await DailyCashClosing.findOne({ businessDate: date }).select("closingVersion").lean();
   const version = await resolveClosingVersion(date, existingVersion);
-  const payload = parsePayload(req.body, version);
+  const payload = parsePayload(req.body, version, await posOwnedChannelNames(version));
   const actor = req.dashboardUserId;
   const closing = await DailyCashClosing.findOneAndUpdate(
     { businessDate: date, status: "draft" },
