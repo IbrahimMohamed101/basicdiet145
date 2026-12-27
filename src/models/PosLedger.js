@@ -4,10 +4,13 @@ const { businessDateAt } = require("../services/pos/businessDate");
 const schema = new mongoose.Schema({
   invoiceId: { type: mongoose.Schema.Types.ObjectId, required: true, unique: true, immutable: true },
   invoiceNumber: { type: String, required: true, immutable: true },
-  type: { type: String, required: true, enum: ["restaurant_cash", "restaurant_network", "app_receivable"], immutable: true },
+  type: { type: String, required: true, enum: ["restaurant_cash", "restaurant_network", "restaurant_split", "app_receivable"], immutable: true },
   amountHalalas: { type: Number, required: true, immutable: true },
   amountReceivedHalalas: { type: Number, default: null, immutable: true },
   cashChangeHalalas: { type: Number, default: null, immutable: true },
+  // Set only for restaurant_split; the two parts add up to amountHalalas.
+  cashHalalas: { type: Number, immutable: true },
+  networkHalalas: { type: Number, immutable: true },
   channel: { type: String, required: true, immutable: true },
   externalPaymentStatus: { type: String, default: null, immutable: true },
   recordedAt: { type: Date, required: true, immutable: true },

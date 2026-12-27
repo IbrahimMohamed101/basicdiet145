@@ -52,6 +52,14 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       restaurantCashHalalas = checkedAdd(restaurantCashHalalas, gross);
     } else if (invoice.tender?.method === "network") {
       restaurantNetworkHalalas = checkedAdd(restaurantNetworkHalalas, gross);
+    } else if (invoice.tender?.method === "split") {
+      const cash = amount(invoice.tender.cashHalalas);
+      const network = amount(invoice.tender.networkHalalas);
+      if (checkedAdd(cash, network) !== gross) {
+        throw new TypeError("POS split tender does not match invoice total");
+      }
+      restaurantCashHalalas = checkedAdd(restaurantCashHalalas, cash);
+      restaurantNetworkHalalas = checkedAdd(restaurantNetworkHalalas, network);
     } else {
       throw new TypeError("Unknown POS restaurant tender");
     }
