@@ -228,3 +228,77 @@ test("real rs0: without activation the job closes nothing at all", async () => {
     }
   }
 });
+
+// Recovery runs against the real clock, so this covers a day that has genuinely
+// ended and one that genuinely has not, whenever the suite happens to run.
+const PAST_DAY = "2026-01-15";
+const futureDate = () =>
+  new Date(Date.now() + 3 * 3600000 + 2 * 86400000).toISOString().slice(0, 10);
+
+test("real rs0: an admin can close a day the scheduler missed, and only that", async () => {
+  await connect();
+  let server;
+  try {
+    const admin = await activate(PAST_DAY);
+    await PosInvoice.collection.insertMany([
+      { number: "AUTO-100001", idempotencyKey: "auto-past-1", channel: "restaurant",
+        tender: { method: "cash" }, totals: { grossHalalas: 11250, vatHalalas: 0 },
+        businessDate: PAST_DAY, issuedAt: new Date(`${PAST_DAY}T10:00:00Z`) },
+      { number: "AUTO-100002", idempotencyKey: "auto-past-2", channel: "restaurant",
+        tender: { method: "network" }, totals: { grossHalalas: 112100, vatHalalas: 0 },
+        businessDate: PAST_DAY, issuedAt: new Date(`${PAST_DAY}T11:00:00Z`) },
+    ]);
+    await Payment.collection.insertOne({ provider: "moyasar",
+      type: "subscription_activation", status: "paid", amount: 162730, currency: "SAR",
+      source: "mobile_app_subscription", paidAt: new Date(`${PAST_DAY}T13:00:00Z`) });
+    const cashier = await DashboardUser.create({ email: "cashier@auto-closing-ci.invalid",
+      name: "cashier", passwordHash: "not-a-production-credential",
+      role: "cashier", isActive: true });
+
+    const app = express();
+    app.use(express.json());
+    app.use("/api/dashboard/daily-closings", router);
+    server = await new Promise(resolve => {
+      const srv = app.listen(0, "127.0.0.1", () => resolve(srv));
+    });
+    const base = "http://127.0.0.1:" + server.address().port;
+    const close = (date, user) => fetch(`${base}/api/dashboard/daily-closings/${date}/auto-close`,
+      { method: "POST", headers: { Authorization: "Bearer " + issueDashboardAccessToken(user),
+        "Content-Type": "application/json" }, body: "{}" });
+
+    // Recovery is an admin action, never a cashier's.
+    assert.equal((await close(PAST_DAY, cashier)).status, 403);
+    assert.equal(await DailyCashClosing.countDocuments({}), 0);
+
+    const response = await close(PAST_DAY, admin);
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.status, "submitted");
+    assert.equal(data.generatedBy, "system");
+    assert.equal(data.automaticClosing, true);
+    assert.equal(data.expectedTotals.expected.cashHalalas, 11250);
+    assert.equal(data.expectedTotals.expected.networkHalalas, 112100);
+    assert.equal(data.expectedTotals.expected.moyasarHalalas, 162730);
+    // Cash + network + gateway; this day has nothing owed by the apps.
+    assert.equal(data.expectedTotals.expected.appReceivableHalalas, 0);
+    assert.equal(data.expectedTotals.expected.grandTotalHalalas, 286080);
+
+    // Asking twice does not rewrite the record it just produced.
+    const again = await close(PAST_DAY, admin);
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).code, "ALREADY_CLOSED");
+    assert.equal(await DailyCashClosing.countDocuments({}), 1);
+
+    // A day that has not ended yet is refused outright.
+    const future = await close(futureDate(), admin);
+    assert.equal(future.status, 409);
+    assert.equal((await future.json()).code, "BUSINESS_DAY_NOT_ENDED");
+    assert.equal(await DailyCashClosing.countDocuments({}), 1);
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});

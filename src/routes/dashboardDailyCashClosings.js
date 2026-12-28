@@ -7,6 +7,7 @@ const { isValidKSADateString } = require("../utils/date");
 const closingService = require("../services/dashboard/dailyCashClosingService");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../services/pos/posClosingSetting");
 const { closingActivationState, activatePosClosing } = require("../services/pos/posClosingActivation");
+const { runAutoDailyClosing } = require("../services/dashboard/autoDailyClosingService");
 const { getBusinessDateAt, getBusinessDayBounds, scheduleBusinessDayCutoff } = require("../services/pos/businessDaySetting");
 const asyncHandler = require("../middleware/asyncHandler");
 
@@ -143,6 +144,28 @@ router.get("/:date/receipt", handle(async (req, res) => {
   const date = dateParam(req);
   const closing = await DailyCashClosing.findOne({ businessDate: date }).lean();
   res.json({ status: true, data: await closingService.buildClosingReceipt(closing, date) });
+}));
+
+// The scheduler closes the day the moment it ends. This is the recovery path
+// for a day it could not close at the time — the server was down, or POS_V2 was
+// activated only afterwards. It runs the exact same calculation, so a day
+// closed here is identical to one the scheduler would have produced, and it
+// refuses an open day or a closing somebody already signed off on.
+const AUTO_CLOSE_REFUSALS = Object.freeze({
+  BUSINESS_DAY_NOT_ENDED: "يوم العمل ده لسه مخلصش؛ استنى لحد ما يقفل.",
+  ALREADY_CLOSED: "فيه تقفيلة متبعتة أو معتمدة لليوم ده؛ دي سجل مالي ومش بتتكتب فوقها.",
+  POS_CLOSING_NOT_ACTIVATED: "التقفيل التلقائي مش متفعّل من اليوم ده.",
+  CLOSING_CHANGED: "التقفيلة اتغيّرت أثناء العملية؛ حدّث الصفحة وجرب تاني.",
+});
+router.post("/:date/auto-close", dashboardRoleMiddleware(["admin"]), handle(async (req, res) => {
+  const date = dateParam(req);
+  const result = await runAutoDailyClosing({ businessDate: date });
+  if (!result.closed) {
+    throw fail(409, result.skipped,
+      AUTO_CLOSE_REFUSALS[result.skipped] || "تعذر قفل اليوم ده تلقائيًا");
+  }
+  const closing = await DailyCashClosing.findOne({ businessDate: date }).lean();
+  res.json({ status: true, data: await closingService.buildClosingView(closing, date) });
 }));
 
 router.post("/:date/activate-pos", dashboardRoleMiddleware(["admin"]), handle(async (req, res) => {
