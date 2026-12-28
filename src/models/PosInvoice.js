@@ -16,6 +16,8 @@ const schema = new mongoose.Schema({
   totals: { type: mongoose.Schema.Types.Mixed, required: true, immutable: true },
   invoiceDiscount: { type: mongoose.Schema.Types.Mixed, default: null, immutable: true },
   tender: { type: mongoose.Schema.Types.Mixed, required: true, immutable: true },
+  // D-100: present only on staff sales; a frozen copy of the member and the free meal.
+  staff: { type: mongoose.Schema.Types.Mixed, default: undefined, immutable: true },
   documentKind: { type: String, required: true, enum: ["STAGING_TEST_NON_TAX", "SIMPLIFIED_TAX_INVOICE"], immutable: true },
   documentType: { type: String, required: true, enum: ["STAGING_TEST_NON_TAX", "SIMPLIFIED_TAX_INVOICE"], immutable: true },
   seller: { type: mongoose.Schema.Types.Mixed, default: null, immutable: true },
@@ -26,4 +28,6 @@ const schema = new mongoose.Schema({
 }, { collection: "pos_invoices", strict: "throw", versionKey: false });
 schema.index({ channel: 1, issuedAt: -1 });
 schema.index({ businessDate: 1, channel: 1 });
+schema.index({ "staff.memberId": 1, businessDate: 1 },
+  { partialFilterExpression: { "staff.memberId": { $exists: true } } });
 module.exports = mongoose.model("PosInvoice", schema);
