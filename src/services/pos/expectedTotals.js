@@ -3,9 +3,17 @@
 const PosInvoice = require("../../models/PosInvoice");
 const PosRefund = require("../../models/PosRefund");
 const Payment = require("../../models/Payment");
+const PaymentRefund = require("../../models/PaymentRefund");
 const PosCatalog = require("../../models/PosCatalog");
 const { EMPTY_SUMMARY, addSummary, balanceKey, summarizeStaffInvoice } = require("./staffBenefits");
 const { getBusinessDayBounds } = require("./businessDaySetting");
+
+// A cashier collection belongs to the day it was collected. A later refund is a
+// movement of its own day, so the collection is counted on `paidAt` whatever
+// the payment's current status became.
+const SUBSCRIPTION_COLLECTION_PAYMENT_STATUSES = ["paid", "refunded"];
+const SUBSCRIPTION_COLLECTION_PAYMENT_TYPES = [
+  "subscription_activation", "subscription_renewal", "subscription_addon_purchase"];
 
 function amount(value) {
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -47,7 +55,8 @@ function summarizeStaffDay(invoices, refunds) {
 // of whether the current connection supports multi-document transactions.
 // This is a snapshot of recorded financial events, not an instruction to
 // collect or refund money.
-function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices, payments }) {
+function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices, payments,
+  paymentRefunds = [] }) {
   const salesById = new Map([...relatedInvoices, ...invoices]
     .map(invoice => [String(invoice._id), invoice]));
   const perChannel = {};
@@ -147,10 +156,29 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       byCollector[collector].cashHalalas = checkedAdd(byCollector[collector].cashHalalas, gross);
     else byCollector[collector].visaHalalas = checkedAdd(byCollector[collector].visaHalalas, gross);
   }
+  // A subscription refund belongs to the day the money actually went back. Only
+  // a settled cash/terminal refund leaves the drawer; a recognized-but-unsettled
+  // refund, or one sent through Moyasar/bank transfer, never touches it.
+  let subscriptionRefundRecognizedHalalas = 0;
+  let subscriptionRefundCashHalalas = 0;
+  let subscriptionRefundNetworkHalalas = 0;
+  for (const refund of paymentRefunds) {
+    subscriptionRefundRecognizedHalalas =
+      checkedAdd(subscriptionRefundRecognizedHalalas, amount(refund.amountHalala));
+    const channel = String(refund.settlement?.method || refund.refundChannel || "");
+    const settled = amount(refund.settlement?.settledAmountHalala ?? 0);
+    if (channel === "cash") {
+      subscriptionRefundCashHalalas = checkedAdd(subscriptionRefundCashHalalas, settled);
+    } else if (channel === "payment_gateway") {
+      subscriptionRefundNetworkHalalas = checkedAdd(subscriptionRefundNetworkHalalas, settled);
+    }
+  }
   const expectedCashHalalas = checkedAdd(
-    checkedAdd(restaurantCashHalalas, subscriptionCashHalalas), -appRefundCashHalalas);
+    checkedAdd(restaurantCashHalalas, subscriptionCashHalalas),
+    -checkedAdd(appRefundCashHalalas, subscriptionRefundCashHalalas));
   const expectedNetworkHalalas = checkedAdd(
-    checkedAdd(restaurantNetworkHalalas, subscriptionVisaHalalas), -appRefundNetworkHalalas);
+    checkedAdd(restaurantNetworkHalalas, subscriptionVisaHalalas),
+    -checkedAdd(appRefundNetworkHalalas, subscriptionRefundNetworkHalalas));
   const staff = summarizeStaffDay(invoices, refunds);
   const totalPosNetHalalas = checkedAdd(posGrossHalalas, -posRefundHalalas);
   const expectedTotalHalalas = checkedAdd(
@@ -175,6 +203,10 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       paymentCount: payments.length,
       cashHalalas: subscriptionCashHalalas,
       visaHalalas: subscriptionVisaHalalas,
+      refundCount: paymentRefunds.length,
+      refundRecognizedHalalas: subscriptionRefundRecognizedHalalas,
+      refundCashHalalas: subscriptionRefundCashHalalas,
+      refundNetworkHalalas: subscriptionRefundNetworkHalalas,
       byCollector,
     },
     expected: {
@@ -202,12 +234,14 @@ async function expectedTotals(businessDate) {
     ? await PosInvoice.find({ _id: { $in: extraIds } }).select("_id channel tender").lean()
     : [];
   const payments = await Payment.find({
-    type: { $in: ["subscription_activation", "subscription_renewal", "subscription_addon_purchase"] },
-    status: "paid",
+    type: { $in: SUBSCRIPTION_COLLECTION_PAYMENT_TYPES },
+    status: { $in: SUBSCRIPTION_COLLECTION_PAYMENT_STATUSES },
     source: { $in: ["dashboard_subscription_cash", "dashboard_subscription_visa", "dashboard_cashier"] },
     paidAt: { $gte: start, $lt: end },
-  }).select("_id amount source collectedBy paidAt").lean();
-  const result = summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices, payments });
+  }).select("_id amount source collectedBy paidAt status").lean();
+  const paymentRefunds = await subscriptionRefundsInWindow(start, end);
+  const result = summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices,
+    payments, paymentRefunds });
   if (result.pos.unresolvedRefundInvoiceCount > 0) {
     const error = new Error("POS refund references missing invoice; closing is blocked");
     error.code = "POS_REFUND_ORPHANED";
@@ -217,6 +251,24 @@ async function expectedTotals(businessDate) {
   const labels = new Map((await publishedPosChannels()).map(row => [row.id, row.label]));
   result.pos.channels = result.pos.channels.map(row => ({ ...row, label: labels.get(row.id) || null }));
   return result;
+}
+
+// Refunds of cashier-collected subscription payments, keyed to the day the
+// refund itself was recognized, not the day the payment was collected.
+async function subscriptionRefundsInWindow(start, end) {
+  const refunds = await PaymentRefund.find({
+    status: "confirmed",
+    refundedAt: { $gte: start, $lt: end },
+  }).select("_id paymentId amountHalala refundChannel settlement.method settlement.settledAmountHalala").lean();
+  if (!refunds.length) return [];
+  const paymentIds = [...new Set(refunds.map(row => String(row.paymentId)))];
+  const payments = await Payment.find({
+    _id: { $in: paymentIds },
+    type: { $in: SUBSCRIPTION_COLLECTION_PAYMENT_TYPES },
+    source: { $in: ["dashboard_subscription_cash", "dashboard_subscription_visa", "dashboard_cashier"] },
+  }).select("_id").lean();
+  const cashierCollected = new Set(payments.map(row => String(row._id)));
+  return refunds.filter(row => cashierCollected.has(String(row.paymentId)));
 }
 
 async function publishedPosChannels() {

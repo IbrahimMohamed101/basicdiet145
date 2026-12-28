@@ -299,6 +299,58 @@ test("G1 real isolated rs0: POS submit/return/approve, frozen snapshots, legacy 
     }
   }
 });
+// Reproduces the 2026-12-28 production incident end to end: a LEGACY_V1 closing
+// submitted for a day that then kept selling used to report nothing at all.
+test("real rs0: a LEGACY_V1 closing reports the sales recorded after it was submitted", async () => {
+  const uri = process.env.MONGO_URI_TEST || "";
+  if (!/^mongodb:\/\/127\.0\.0\.1:27017\/basicdiet_pos_g1_ci_test\?replicaSet=rs0$/.test(uri)) {
+    throw new Error("G1 refuses all non-disposable local replica databases");
+  }
+  const { getBusinessDateAt } = require("../src/services/pos/businessDaySetting");
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  let server;
+  try {
+    await mongoose.connection.dropDatabase();
+    const today = await getBusinessDateAt();
+    const cashier = await DashboardUser.create({ email: "legacy-after@ci.invalid", name: "cashier",
+      passwordHash: "not-a-production-credential", role: "cashier", isActive: true });
+    const token = issueDashboardAccessToken(cashier);
+    server = await start();
+    const call = async (method, path, payload) => {
+      const result = await fetch(server.base + "/api/dashboard/daily-closings/" + path, { method,
+        headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+      return { status: result.status, json: await result.json() };
+    };
+
+    // The cashier saves and submits an all-zero manual closing minutes into the day.
+    const zeroed = { channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+      collections: { cashHalala: 0, cardHalala: 0 }, confirmedSubscriptionCount: null,
+      discrepancyReason: "اتقفلت بدري زي ما حصل يوم ٢٨", notes: "" };
+    assert.equal((await call("PUT", today, zeroed)).status, 201);
+    const draft = (await call("GET", today)).json.data;
+    assert.equal(draft.closingVersion, "LEGACY_V1");
+    assert.equal(draft.businessDayEnded, false);
+    assert.ok(draft.reasonCodes.includes("BUSINESS_DAY_NOT_ENDED"));
+    assert.equal((await call("POST", today + "/submit", {})).status, 200);
+
+    // Then the restaurant keeps selling for the rest of the night.
+    for (const [n, gross] of [[1, 10750], [2, 99450]]) {
+      await PosInvoice.collection.insertOne({ number: "CI-LEGACY-" + n,
+        idempotencyKey: "ci-legacy-after-" + n, channel: "restaurant", tender: { method: "cash" },
+        totals: { grossHalalas: gross, vatHalalas: 0 }, businessDate: today, issuedAt: new Date() });
+    }
+    const after = (await call("GET", today)).json.data;
+    assert.equal(after.status, "submitted");
+    assert.equal(after.posAfterClosing.closingVersion, "LEGACY_V1");
+    assert.equal(after.posAfterClosing.invoiceCount, 2);
+    assert.equal(after.posAfterClosing.netHalalas, 110200);
+  } finally {
+    if (server) await server.close();
+    await mongoose.connection.dropDatabase().catch(() => {});
+    await mongoose.disconnect();
+  }
+});
 test("D-099 real rs0: admin activation, channel names, blocked manual duplicates and sales after closing", async () => {
   const uri = process.env.MONGO_URI_TEST || "";
   if (!/^mongodb:\/\/127\.0\.0\.1:27017\/basicdiet_pos_g1_ci_test\?replicaSet=rs0$/.test(uri)) {
@@ -337,9 +389,15 @@ test("D-099 real rs0: admin activation, channel names, blocked manual duplicates
     await PosCatalog.collection.insertOne({ _id: "pos-menu", revision: 1, publishedRevision: 1,
       published: { channels: [{ id: "restaurant", label: "المطعم" }, { id: "jahez", label: "جاهز" }], categories: [], products: [] } });
 
-    // Outside Production/Staging the HTTP route itself must stay closed.
-    assert.equal((await call("cashier", "GET", today)).json.data.posActivation, undefined);
-    assert.equal((await call("admin", "GET", today)).json.data.posActivation.code, "POS_CLOSING_POS_DISABLED");
+    // Outside Production/Staging the HTTP route itself must stay closed, but the
+    // cashier must still be able to read *why* the cashier totals are not counted.
+    const cashierActivation = (await call("cashier", "GET", today)).json.data.posActivation;
+    assert.equal(cashierActivation.canActivate, false);
+    assert.equal(cashierActivation.available, false);
+    assert.equal(cashierActivation.code, "POS_CLOSING_POS_DISABLED");
+    const adminActivation = (await call("admin", "GET", today)).json.data.posActivation;
+    assert.equal(adminActivation.code, "POS_CLOSING_POS_DISABLED");
+    assert.equal(adminActivation.canActivate, true);
     assert.equal((await call("cashier", "POST", today + "/activate-pos", {})).status, 403);
     assert.equal((await call("admin", "POST", today + "/activate-pos", {})).status, 409);
 
@@ -349,6 +407,10 @@ test("D-099 real rs0: admin activation, channel names, blocked manual duplicates
     await DailyCashClosing.create({ businessDate: today, createdBy: users.admin._id });
     await assert.rejects(activatePosClosing({ startDate: today, actorId: users.admin._id }, testOnly),
       { status: 409, code: "POS_CLOSING_SAVED_CLOSING_EXISTS" });
+    // A saved closing only blocks its own day and later ones already saved; the
+    // next day is still a valid start date — that is the recovery path after an
+    // accidental manual closing.
+    assert.equal((await closingActivationState(shift(today, 1), testOnly)).available, true);
     await DailyCashClosing.deleteMany({});
     assert.equal(await resolveClosingVersion(today), "LEGACY_V1");
     assert.equal((await closingActivationState(today, testOnly)).available, true);
@@ -369,13 +431,35 @@ test("D-099 real rs0: admin activation, channel names, blocked manual duplicates
       assert.equal(refused.json.code, "MANUAL_CHANNEL_RECORDED_IN_POS", name);
     }
     assert.equal((await call("cashier", "PUT", today, body(5000, 0))).status, 201);
+    // `today` is the business day in progress: closing it early must be justified.
+    const early = (await call("cashier", "GET", today)).json.data;
+    assert.equal(early.businessDayEnded, false);
+    assert.ok(early.reasonCodes.includes("BUSINESS_DAY_NOT_ENDED"), "an open day needs a reason");
+    const refusedEarly = await call("cashier", "POST", today + "/submit", {});
+    assert.equal(refusedEarly.status, 400);
+    assert.equal(refusedEarly.json.code, "DISCREPANCY_REASON_REQUIRED");
+    assert.equal((await call("cashier", "PUT", today,
+      { ...body(5000, 0), discrepancyReason: "نهاية الوردية قبل آخر اليوم" })).status, 200);
     const submitted = await call("cashier", "POST", today + "/submit", {});
     assert.equal(submitted.status, 200);
     assert.equal(submitted.json.data.posAfterClosing, null);
     await sale(3, "restaurant", "cash", 1200);
     const later = (await call("admin", "GET", today)).json.data;
-    assert.deepEqual(later.posAfterClosing, { invoiceCount: 1, refundCount: 0, netHalalas: 1200 });
+    assert.deepEqual(later.posAfterClosing, { invoiceCount: 1, refundCount: 0, netHalalas: 1200,
+      subscriptionPaymentCount: 0, subscriptionHalalas: 0, closingVersion: "POS_V2" });
     assert.equal(later.expectedTotals.pos.invoiceCount, 2, "the frozen closing itself does not move");
+    assert.equal(later.currentBusinessDate, today);
+    // The page resolves which day to open from the server, not from the browser.
+    const current = await call("cashier", "GET", "current-business-date");
+    assert.equal(current.status, 200);
+    assert.equal(current.json.data.businessDate, today);
+    assert.equal(current.json.data.cutoff, "00:00");
+    assert.equal(current.json.data.timezone, "Asia/Riyadh");
+    assert.equal(new Date(current.json.data.end) - new Date(current.json.data.start), 86400000);
+    // Changing the end of the business day stays closed outside Production/Staging.
+    assert.equal((await call("cashier", "POST", "business-day-cutoff", { cutoff: "06:00" })).status, 403);
+    assert.equal((await call("admin", "POST", "business-day-cutoff", { cutoff: "06:00" })).json.code,
+      "POS_STAGING_ONLY");
   } finally {
     if (server) await server.close();
     await mongoose.connection.dropDatabase().catch(() => {});
