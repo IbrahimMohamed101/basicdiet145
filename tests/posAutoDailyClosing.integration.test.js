@@ -1,0 +1,230 @@
+"use strict";
+process.env.NODE_ENV = "test";
+process.env.DASHBOARD_JWT_SECRET = "auto-closing-local-disposable-ci-secret";
+
+// End of the business day, the server closes it by itself: it reads the
+// invoices and payments of that day, writes the closing, and the printed
+// receipt shows cash, network and Moyasar separately. A day somebody already
+// signed off on is never rewritten.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+const express = require("express");
+const DashboardUser = require("../src/models/DashboardUser");
+const DailyCashClosing = require("../src/models/DailyCashClosing");
+const PosInvoice = require("../src/models/PosInvoice");
+const Payment = require("../src/models/Payment");
+const Setting = require("../src/models/Setting");
+const { issueDashboardAccessToken } = require("../src/services/dashboardTokenService");
+const { runAutoDailyClosing, businessDateToClose } =
+  require("../src/services/dashboard/autoDailyClosingService");
+const router = require("../src/routes/dashboardDailyCashClosings");
+
+const DAY = "2026-12-28";
+// One minute after the day's 00:00 Riyadh cutoff, which is 21:00 UTC the
+// evening before in Riyadh terms: the day ends at 2026-12-29T00:00+03:00.
+const JUST_AFTER_MIDNIGHT = new Date("2026-12-28T21:01:00.000Z");
+
+async function connect() {
+  const uri = process.env.MONGO_URI_TEST || "";
+  if (process.env.NODE_ENV !== "test"
+    || !/^mongodb:\/\/127\.0\.0\.1:27017\/basicdiet_pos_auto_closing_ci_test\?replicaSet=rs0$/.test(uri)) {
+    throw new Error("Automatic closing refuses all non-disposable local replica databases");
+  }
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  assert.equal(hello.setName, "rs0");
+  await mongoose.connection.dropDatabase();
+}
+
+async function seedDay() {
+  // Purely synthetic figures that mirror the real 2026-12-28 production day.
+  await PosInvoice.collection.insertMany([
+    { number: "AUTO-000001", idempotencyKey: "auto-synthetic-1", channel: "restaurant",
+      tender: { method: "cash" }, totals: { grossHalalas: 11250, vatHalalas: 0 },
+      businessDate: DAY, issuedAt: new Date("2026-12-28T10:00:00Z") },
+    { number: "AUTO-000002", idempotencyKey: "auto-synthetic-2", channel: "restaurant",
+      tender: { method: "network" }, totals: { grossHalalas: 112100, vatHalalas: 0 },
+      businessDate: DAY, issuedAt: new Date("2026-12-28T11:00:00Z") },
+    { number: "AUTO-000003", idempotencyKey: "auto-synthetic-3", channel: "hungerstation",
+      tender: { method: "app_receivable" }, totals: { grossHalalas: 43250, vatHalalas: 0 },
+      businessDate: DAY, issuedAt: new Date("2026-12-28T12:00:00Z") },
+  ]);
+  await Payment.collection.insertMany([
+    { provider: "moyasar", type: "subscription_activation", status: "paid", amount: 162730,
+      currency: "SAR", source: "mobile_app_subscription", paidAt: new Date("2026-12-28T13:00:00Z") },
+    // Not collected: must not reach the closing.
+    { provider: "moyasar", type: "subscription_activation", status: "initiated", amount: 56015,
+      currency: "SAR", source: "mobile_app_subscription", paidAt: new Date("2026-12-28T14:00:00Z") },
+  ]);
+}
+
+// The activation itself is covered by the G1 suite; here it is only the
+// precondition, so the effective-dated policy is seeded directly.
+async function activate(startDate) {
+  await Setting.create({ key: "posClosingStartDate",
+    value: { baselineStartDate: startDate, changes: [] } });
+  return DashboardUser.create({ email: "admin@auto-closing-ci.invalid",
+    name: "admin", passwordHash: "not-a-production-credential", role: "admin", isActive: true });
+}
+
+test("real rs0: the server closes the day by itself and prints what it took", async () => {
+  await connect();
+  let server;
+  try {
+    const admin = await activate(DAY);
+    await seedDay();
+
+    // Mid-evening, the day is still open and must not be closed.
+    const evening = new Date("2026-12-28T18:00:00.000Z"); // 21:00 Riyadh
+    const early = await runAutoDailyClosing({ now: evening, businessDate: DAY });
+    assert.equal(early.closed, false);
+    assert.equal(early.skipped, "BUSINESS_DAY_NOT_ENDED");
+    // And on its own the job targets the day that already ended, not this one.
+    assert.equal(await businessDateToClose(evening), "2026-12-27");
+    assert.equal(await DailyCashClosing.countDocuments({}), 0);
+
+    assert.equal(await businessDateToClose(JUST_AFTER_MIDNIGHT), DAY);
+    const result = await runAutoDailyClosing({ now: JUST_AFTER_MIDNIGHT });
+    assert.equal(result.closed, true);
+    assert.equal(result.businessDate, DAY);
+    assert.equal(result.closingVersion, "POS_V2");
+    assert.equal(result.cashHalala, 11250);
+    assert.equal(result.networkHalala, 112100);
+    assert.equal(result.moyasarHalala, 162730);
+    assert.equal(result.appReceivableHalala, 43250);
+    assert.equal(result.grandTotalHalala, 329330);
+    assert.equal(result.invoiceCount, 3);
+
+    const stored = await DailyCashClosing.findOne({ businessDate: DAY }).lean();
+    assert.equal(stored.status, "submitted");
+    assert.equal(stored.generatedBy, "system");
+    assert.equal(stored.closingVersion, "POS_V2");
+    assert.equal(stored.snapshot.automaticClosing, true);
+    // No counted drawer, so no invented shortage.
+    assert.equal(stored.snapshot.differences.cashDifferenceHalala, 0);
+    assert.equal(stored.snapshot.differences.networkDifferenceHalala, 0);
+    assert.equal(stored.history.at(-1).action, "auto_close");
+    assert.equal(stored.history.at(-1).actor, undefined);
+
+    // Running again the same night changes nothing: it is a record now.
+    const again = await runAutoDailyClosing({ now: JUST_AFTER_MIDNIGHT });
+    assert.equal(again.closed, false);
+    assert.equal(again.skipped, "ALREADY_CLOSED");
+    assert.equal(again.status, "submitted");
+    assert.equal(await DailyCashClosing.countDocuments({}), 1);
+
+    // The printed sheet shows how the money arrived.
+    const app = express();
+    app.use(express.json());
+    app.use("/api/dashboard/daily-closings", router);
+    server = await new Promise(resolve => {
+      const srv = app.listen(0, "127.0.0.1", () => resolve(srv));
+    });
+    const base = "http://127.0.0.1:" + server.address().port;
+    const token = issueDashboardAccessToken(admin);
+    const response = await fetch(`${base}/api/dashboard/daily-closings/${DAY}/receipt`,
+      { headers: { Authorization: "Bearer " + token } });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.businessDate, DAY);
+    assert.equal(data.generatedBy, "system");
+    assert.equal(data.automatic, true);
+    assert.equal(data.frozen, true);
+    assert.deepEqual(data.money, {
+      cashHalala: 11250, networkHalala: 112100, moyasarHalala: 162730,
+      appReceivableHalala: 43250, counterTotalHalala: 166600, grandTotalHalala: 329330,
+    });
+    assert.equal(data.pos.invoiceCount, 3);
+    assert.equal(data.online.paymentCount, 1);
+    assert.equal(data.online.moyasarHalalas, 162730);
+    assert.equal(data.period.cutoff, "00:00");
+    assert.equal(data.afterClosing, null);
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});
+
+test("real rs0: a closing somebody already submitted is never rewritten", async () => {
+  await connect();
+  try {
+    const admin = await activate(DAY);
+    await seedDay();
+    // The all-zero LEGACY_V1 closing of the real incident.
+    await DailyCashClosing.create({
+      businessDate: DAY, status: "submitted", closingVersion: "LEGACY_V1",
+      calculationMode: "legacy_calculate_closing",
+      channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+      collections: { cashHalala: 0, cardHalala: 0 },
+      snapshot: { closingVersion: "LEGACY_V1",
+        expectedTotals: { pos: { invoiceCount: 0, refundCount: 0, netHalalas: 0 },
+          subscriptions: { paymentCount: 0, cashHalalas: 0, visaHalalas: 0 },
+          expected: { totalHalalas: 0 } } },
+      createdBy: admin._id, submittedBy: admin._id, submittedAt: new Date(),
+      history: [{ actor: admin._id, action: "submit" }],
+    });
+
+    const result = await runAutoDailyClosing({ now: JUST_AFTER_MIDNIGHT });
+    assert.equal(result.closed, false);
+    assert.equal(result.skipped, "ALREADY_CLOSED");
+    const stored = await DailyCashClosing.findOne({ businessDate: DAY }).lean();
+    assert.equal(stored.closingVersion, "LEGACY_V1");
+    assert.equal(stored.generatedBy, "cashier");
+    assert.equal(stored.snapshot.expectedTotals.expected.totalHalalas, 0);
+  } finally {
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});
+
+test("real rs0: a draft the cashier left open is completed, not duplicated", async () => {
+  await connect();
+  try {
+    const admin = await activate(DAY);
+    await seedDay();
+    await DailyCashClosing.create({
+      businessDate: DAY, status: "draft", closingVersion: "POS_V2",
+      calculationMode: "pos_expected_totals",
+      channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+      collections: { cashHalala: 999, cardHalala: 999 },
+      createdBy: admin._id, history: [{ actor: admin._id, action: "create" }],
+    });
+
+    const result = await runAutoDailyClosing({ now: JUST_AFTER_MIDNIGHT });
+    assert.equal(result.closed, true);
+    assert.equal(await DailyCashClosing.countDocuments({}), 1);
+    const stored = await DailyCashClosing.findOne({ businessDate: DAY }).lean();
+    assert.equal(stored.status, "submitted");
+    // The cashier's half-typed guess is replaced by what the day actually took.
+    assert.equal(stored.collections.cashHalala, 11250);
+    assert.equal(stored.collections.cardHalala, 112100);
+    assert.equal(stored.history.map(entry => entry.action).join(","), "create,auto_close");
+  } finally {
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});
+
+test("real rs0: without activation the job closes nothing at all", async () => {
+  await connect();
+  try {
+    await seedDay();
+    const result = await runAutoDailyClosing({ now: JUST_AFTER_MIDNIGHT });
+    assert.equal(result.closed, false);
+    assert.equal(result.skipped, "POS_CLOSING_NOT_ACTIVATED");
+    assert.equal(await DailyCashClosing.countDocuments({}), 0);
+  } finally {
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});

@@ -10,6 +10,7 @@ const {
   processPaidSubscriptionPaymentRecoveries,
 } = require("../services/subscription/subscriptionPaymentRecoveryService");
 const { runMealLedgerAlertScan } = require("../services/subscription/mealLedgerAlertService");
+const { processAutoDailyClosing } = require("../services/dashboard/autoDailyClosingService");
 const Setting = require("../models/Setting");
 const { KSA_TIMEZONE } = require("../utils/date");
 const { logger } = require("../utils/logger");
@@ -29,6 +30,7 @@ function startJobs() {
   let lastMealReminderRunDate = null;
   let lastExpiryReminderRunDate = null;
   let lastPromoCleanupRunTime = 0;
+  let lastAutoClosingRunDate = null;
   let lastMealLedgerScanDate = null;
   let lastMealLedgerAttemptTime = 0;
   let inProgress = false;
@@ -70,6 +72,18 @@ function startJobs() {
           lastPromoCleanupRunTime = now.getTime();
         } catch (err) {
           logger.error("Promo cleanup job failed", { error: err.message, stack: err.stack });
+        }
+      }
+
+      // The closing of the day that just ended, the moment it ends. The service
+      // decides which business date that is and refuses to touch a day that is
+      // still open or already locked, so retrying a failure is harmless.
+      if (lastAutoClosingRunDate !== todayKSA) {
+        try {
+          const result = await processAutoDailyClosing({ now });
+          if (result && result.skipped !== "BUSINESS_DAY_NOT_ENDED") lastAutoClosingRunDate = todayKSA;
+        } catch (err) {
+          logger.error("Automatic daily closing job failed", { error: err.message, stack: err.stack });
         }
       }
 

@@ -374,6 +374,11 @@ async function buildClosingView(closing, date) {
     currency: "SAR",
     moneyUnit: "halala",
     status: closing ? closing.status : "new",
+    // Tells the page whether any figure here was typed by a person. An auto
+    // closing has no manual inputs at all, so it is shown read-only.
+    generatedBy: closing?.generatedBy || "cashier",
+    // Not `automatic`: that name already carries the subscription summary.
+    automaticClosing: Boolean(closing?.snapshot?.automaticClosing),
     ...values,
     ...calculations,
     posAfterClosing: await posMovementsAfterClosing(date, closing, calculations.expectedTotals),
@@ -384,9 +389,75 @@ async function buildClosingView(closing, date) {
   };
 }
 
+// One printable sheet of "what the day took and how it arrived". Cash and
+// network are counter money; Moyasar is gateway money that never touched the
+// drawer; app receivables are owed by HungerStation/Keeta, not collected yet.
+// A locked closing prints its frozen snapshot, so a reprint never drifts.
+function receiptFromTotals(totals, automatic) {
+  const expected = totals?.expected || {};
+  const cashHalala = safeHalala(expected.cashHalalas);
+  const networkHalala = safeHalala(expected.networkHalalas);
+  const appReceivableHalala = safeHalala(expected.appReceivableHalalas);
+  // Older snapshots predate the gateway bucket; fall back to the subscription
+  // summary, which has always classified Moyasar payments.
+  const moyasarHalala = Number.isSafeInteger(expected.moyasarHalalas)
+    ? expected.moyasarHalalas : safeHalala(automatic?.moyasarHalala);
+  const counterTotalHalala = cashHalala + networkHalala + appReceivableHalala;
+  return {
+    cashHalala, networkHalala, moyasarHalala, appReceivableHalala,
+    // The reconciliation basis: everything the counter is answerable for.
+    counterTotalHalala: safeHalala(expected.totalHalalas) || counterTotalHalala,
+    // Every riyal the day brought in, whichever way it arrived.
+    grandTotalHalala: (safeHalala(expected.totalHalalas) || counterTotalHalala) + moyasarHalala,
+  };
+}
+
+async function buildClosingReceipt(closing, date) {
+  const view = await buildClosingView(closing, date);
+  const totals = view.expectedTotals;
+  return {
+    businessDate: date,
+    currency: "SAR",
+    moneyUnit: "halala",
+    status: view.status,
+    closingVersion: view.closingVersion,
+    generatedBy: closing?.generatedBy || "cashier",
+    automatic: Boolean(closing?.snapshot?.automaticClosing),
+    frozen: Boolean(closing && closing.status !== "draft" && closing.snapshot),
+    period: view.businessDayBounds,
+    money: receiptFromTotals(totals, view.automatic),
+    pos: {
+      invoiceCount: totals?.pos?.invoiceCount ?? 0,
+      refundCount: totals?.pos?.refundCount ?? 0,
+      grossHalalas: totals?.pos?.grossHalalas ?? 0,
+      refundsHalalas: totals?.pos?.refundsHalalas ?? 0,
+      netHalalas: totals?.pos?.netHalalas ?? 0,
+      vatHalalas: totals?.pos?.vatHalalas ?? 0,
+      channels: totals?.pos?.channels ?? [],
+    },
+    subscriptions: {
+      paymentCount: totals?.subscriptions?.paymentCount ?? 0,
+      cashHalalas: totals?.subscriptions?.cashHalalas ?? 0,
+      visaHalalas: totals?.subscriptions?.visaHalalas ?? 0,
+      refundsHalala: safeHalala(view.automatic?.refundsHalala),
+    },
+    online: totals?.online || { provider: "moyasar", paymentCount: 0,
+      moyasarHalalas: safeHalala(view.automatic?.moyasarHalala), byTypeHalalas: {} },
+    // Sales recorded after a submitted closing froze; printing without them
+    // would hand someone a receipt that quietly understates the day.
+    afterClosing: view.posAfterClosing,
+    reasonCodes: view.reasonCodes,
+    submittedAt: view.submittedAt,
+    approvedAt: view.approvedAt,
+    printedAt: new Date(),
+  };
+}
+
 module.exports = {
   safeHalala,
   paymentMethod,
+  receiptFromTotals,
+  buildClosingReceipt,
   buildPaidSubscriptionSummary,
   subscriptionPaymentsForDate,
   calculateClosing,

@@ -137,6 +137,14 @@ router.get("/:date", handle(async (req, res) => {
   res.json({ status: true, data });
 }));
 
+// The printable day sheet: what came in and how it arrived. Read-only, so the
+// cashier can reprint it without any risk of changing a stored figure.
+router.get("/:date/receipt", handle(async (req, res) => {
+  const date = dateParam(req);
+  const closing = await DailyCashClosing.findOne({ businessDate: date }).lean();
+  res.json({ status: true, data: await closingService.buildClosingReceipt(closing, date) });
+}));
+
 router.post("/:date/activate-pos", dashboardRoleMiddleware(["admin"]), handle(async (req, res) => {
   const date = dateParam(req);
   await activatePosClosing({ startDate: date, actorId: req.dashboardUserId });

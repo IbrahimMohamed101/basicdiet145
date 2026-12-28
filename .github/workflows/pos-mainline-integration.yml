@@ -57,6 +57,7 @@ jobs:
             tests/posG0SeedGuard.test.js \
             tests/posD092BranchOperatorParity.test.js \
             tests/posCashierRestaurantRoleParity.test.js \
+            tests/posAutoDailyClosing.test.js \
             tests/g2MaintenanceMode.test.js; do
             node --test "$file"
           done
@@ -91,6 +92,10 @@ jobs:
         env:
           MONGO_URI_TEST: mongodb://127.0.0.1:27017/basicdiet_pos_staff_ci_test?replicaSet=rs0
         run: node -r ./tests/helpers/installMongoTestSafetyGuard.js --test tests/posStaffBenefits.integration.test.js
+      - name: Automatic closing at the end of the business day
+        env:
+          MONGO_URI_TEST: mongodb://127.0.0.1:27017/basicdiet_pos_auto_closing_ci_test?replicaSet=rs0
+        run: node -r ./tests/helpers/installMongoTestSafetyGuard.js --test tests/posAutoDailyClosing.integration.test.js
 
   pos-mainline-standalone:
     name: POS cash/Visa entitlement guard (synthetic standalone Mongo)
