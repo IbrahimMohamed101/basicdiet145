@@ -26,6 +26,17 @@ function discount(source) {
     || typeof source.value !== "number") deny("بيانات الخصم غير صالحة.");
   return { type: source.type, value: source.value };
 }
+// D-100: the client names the member and what it showed; it never sends a price.
+function normalizeStaffIntent(staff, itemCount) {
+  if (staff == null) return null;
+  const { memberId, discountPercent } = staff;
+  const freeMealItemIndex = staff.freeMealItemIndex ?? null;
+  if (typeof memberId !== "string" || !/^[a-f0-9]{24}$/i.test(memberId)
+    || !Number.isSafeInteger(discountPercent) || discountPercent < 0 || discountPercent > 100
+    || (freeMealItemIndex !== null && (!Number.isSafeInteger(freeMealItemIndex)
+      || freeMealItemIndex < 0 || freeMealItemIndex >= itemCount))) deny("بيانات الموظف غير صالحة.");
+  return { memberId: memberId.toLowerCase(), discountPercent, freeMealItemIndex };
+}
 function normalizeSaleIntent(body) {
   if (!body || typeof body !== "object" || !Array.isArray(body.items)
     || body.items.length < 1 || body.items.length > 50) deny("السلة غير صالحة.");
@@ -59,7 +70,10 @@ function normalizeSaleIntent(body) {
   if (!restaurant && (typeof externalOrderNumber !== "string" || externalOrderNumber.length > 60)) {
     deny("رقم طلب التطبيق غير صالح.");
   }
+  const staff = normalizeStaffIntent(body.staff, body.items.length);
+  if (staff && !restaurant) deny("خصم الموظفين على طلبات المطعم بس.");
   return {
+    ...(staff ? { staff } : {}),
     revision: body.revision,
     channel,
     serviceMode,
@@ -98,4 +112,4 @@ function normalizeRefundIntent(body) {
   });
   return { invoiceId: body.invoiceId.toLowerCase(), reason: body.reason.trim(), method: body.method, lines };
 }
-module.exports = { canonicalHash, validateIdempotencyKey, normalizeSaleIntent, normalizeRefundIntent };
+module.exports = { canonicalHash, validateIdempotencyKey, normalizeSaleIntent, normalizeStaffIntent, normalizeRefundIntent };

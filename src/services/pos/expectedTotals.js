@@ -4,6 +4,7 @@ const PosInvoice = require("../../models/PosInvoice");
 const PosRefund = require("../../models/PosRefund");
 const Payment = require("../../models/Payment");
 const PosCatalog = require("../../models/PosCatalog");
+const { EMPTY_SUMMARY, addSummary, balanceKey, summarizeStaffInvoice } = require("./staffBenefits");
 const { getBusinessDayBounds } = require("./businessDaySetting");
 
 function amount(value) {
@@ -22,6 +23,24 @@ function sumMap(map) {
 }
 function pushAmount(map, key, delta) {
   map[key] = checkedAdd(map[key] || 0, delta);
+}
+
+// Staff sales of the day, less what came back the same day. Paid amounts are
+// already inside cash/network; free meals carry no money, only a menu value.
+function summarizeStaffDay(invoices, refunds) {
+  const staffInvoices = invoices.filter(invoice => invoice.staff);
+  if (!staffInvoices.length) return null;
+  const returned = new Map();
+  for (const refund of refunds) {
+    for (const line of refund.lines ?? []) {
+      const key = balanceKey(refund.invoiceId, line.lineId);
+      const row = returned.get(key) ?? { refundedQuantity: 0, refundedGrossHalalas: 0 };
+      returned.set(key, { refundedQuantity: row.refundedQuantity + line.quantity,
+        refundedGrossHalalas: row.refundedGrossHalalas + line.grossHalalas });
+    }
+  }
+  return { invoiceCount: staffInvoices.length, ...staffInvoices
+    .map(invoice => summarizeStaffInvoice(invoice, returned)).reduce(addSummary, EMPTY_SUMMARY) };
 }
 
 // Pure reducer makes expected totals reproducible in unit tests, independent
@@ -132,6 +151,7 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
     checkedAdd(restaurantCashHalalas, subscriptionCashHalalas), -appRefundCashHalalas);
   const expectedNetworkHalalas = checkedAdd(
     checkedAdd(restaurantNetworkHalalas, subscriptionVisaHalalas), -appRefundNetworkHalalas);
+  const staff = summarizeStaffDay(invoices, refunds);
   const totalPosNetHalalas = checkedAdd(posGrossHalalas, -posRefundHalalas);
   const expectedTotalHalalas = checkedAdd(
     checkedAdd(expectedCashHalalas, expectedNetworkHalalas),
@@ -149,6 +169,7 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
         .map(row => ({ ...row, netHalalas: checkedAdd(row.grossHalalas, -row.refundsHalalas) }))
         .sort((a, b) => (b.id === "restaurant") - (a.id === "restaurant") || (a.id < b.id ? -1 : 1)),
       unresolvedRefundInvoiceCount: unknownRefunds,
+      ...(staff ? { staff } : {}),
     },
     subscriptions: {
       paymentCount: payments.length,
@@ -170,11 +191,11 @@ async function expectedTotals(businessDate) {
   const invoices = await PosInvoice.find({ $or: [
     { businessDate },
     { businessDate: { $exists: false }, issuedAt: { $gte: start, $lt: end } },
-  ] }).select("_id channel tender totals issuedAt businessDate").lean();
+  ] }).select("_id channel tender totals issuedAt businessDate staff lines").lean();
   const refunds = await PosRefund.find({ $or: [
     { businessDate },
     { businessDate: { $exists: false }, recordedAt: { $gte: start, $lt: end } },
-  ] }).select("_id invoiceId method totals recordedAt businessDate").lean();
+  ] }).select("_id invoiceId method totals recordedAt businessDate lines").lean();
   const known = new Set(invoices.map(row => String(row._id)));
   const extraIds = [...new Set(refunds.map(r => String(r.invoiceId)).filter(id => !known.has(id)))];
   const relatedInvoices = extraIds.length
