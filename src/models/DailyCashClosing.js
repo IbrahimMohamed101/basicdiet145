@@ -34,15 +34,26 @@ const DailyCashClosingSchema = new mongoose.Schema({
     snapshot: { type: mongoose.Schema.Types.Mixed, required: true },
     _id: false,
   }],
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser", required: true },
+  // A closing the midnight job produced has no human author: every figure in it
+  // is read from recorded invoices and payments, never typed by a cashier.
+  generatedBy: { type: String, enum: ["cashier", "system"], default: "cashier", immutable: true },
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser",
+    required: function authorRequiredUnlessSystemGenerated() { return this.generatedBy !== "system"; },
+  },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser" },
   submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser" },
   submittedAt: { type: Date },
   approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser" },
   approvedAt: { type: Date },
   history: [{
-    actor: { type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser", required: true },
-    action: { type: String, enum: ["create", "edit", "submit", "return", "approve"], required: true },
+    // `auto_close` entries are written by the scheduler, so they carry no actor.
+    // Every human action still has to name who did it.
+    actor: {
+      type: mongoose.Schema.Types.ObjectId, ref: "DashboardUser",
+      required: function actorRequiredForHumanActions() { return this.action !== "auto_close"; },
+    },
+    action: { type: String, enum: ["create", "edit", "submit", "return", "approve", "auto_close"], required: true },
     reason: { type: String, default: "" },
     at: { type: Date, default: Date.now },
     _id: false,

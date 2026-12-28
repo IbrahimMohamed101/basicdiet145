@@ -14,6 +14,10 @@ const { getBusinessDayBounds } = require("./businessDaySetting");
 const SUBSCRIPTION_COLLECTION_PAYMENT_STATUSES = ["paid", "refunded"];
 const SUBSCRIPTION_COLLECTION_PAYMENT_TYPES = [
   "subscription_activation", "subscription_renewal", "subscription_addon_purchase"];
+// Money the customer paid online through the gateway. It never passes the
+// drawer or the terminal, so it is reported beside cash/network, never inside
+// them — but it IS money that arrived, so the day's grand total includes it.
+const ONLINE_PAYMENT_PROVIDER = "moyasar";
 
 function amount(value) {
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -56,7 +60,7 @@ function summarizeStaffDay(invoices, refunds) {
 // This is a snapshot of recorded financial events, not an instruction to
 // collect or refund money.
 function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices, payments,
-  paymentRefunds = [] }) {
+  paymentRefunds = [], onlinePayments = [] }) {
   const salesById = new Map([...relatedInvoices, ...invoices]
     .map(invoice => [String(invoice._id), invoice]));
   const perChannel = {};
@@ -173,6 +177,15 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       subscriptionRefundNetworkHalalas = checkedAdd(subscriptionRefundNetworkHalalas, settled);
     }
   }
+  // Gateway collections of the day, grouped by what was bought. Kept apart from
+  // cash/network because no one counts them at the counter.
+  let onlineHalalas = 0;
+  const onlineByType = {};
+  for (const payment of onlinePayments) {
+    const gross = amount(payment.amount);
+    onlineHalalas = checkedAdd(onlineHalalas, gross);
+    pushAmount(onlineByType, String(payment.type || "unknown"), gross);
+  }
   const expectedCashHalalas = checkedAdd(
     checkedAdd(restaurantCashHalalas, subscriptionCashHalalas),
     -checkedAdd(appRefundCashHalalas, subscriptionRefundCashHalalas));
@@ -209,11 +222,22 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       refundNetworkHalalas: subscriptionRefundNetworkHalalas,
       byCollector,
     },
+    online: {
+      provider: ONLINE_PAYMENT_PROVIDER,
+      paymentCount: onlinePayments.length,
+      moyasarHalalas: onlineHalalas,
+      byTypeHalalas: onlineByType,
+    },
     expected: {
       cashHalalas: expectedCashHalalas,
       networkHalalas: expectedNetworkHalalas,
       appReceivableHalalas,
+      // Counted-at-the-counter basis. Cash/network reconciliation compares
+      // against this; adding gateway money here would invent a drawer shortage.
       totalHalalas: expectedTotalHalalas,
+      moyasarHalalas: onlineHalalas,
+      // Every riyal the day brought in, whichever way it arrived.
+      grandTotalHalalas: checkedAdd(expectedTotalHalalas, onlineHalalas),
     },
   };
 }
@@ -240,8 +264,13 @@ async function expectedTotals(businessDate) {
     paidAt: { $gte: start, $lt: end },
   }).select("_id amount source collectedBy paidAt status").lean();
   const paymentRefunds = await subscriptionRefundsInWindow(start, end);
+  const onlinePayments = await Payment.find({
+    provider: ONLINE_PAYMENT_PROVIDER,
+    status: "paid",
+    paidAt: { $gte: start, $lt: end },
+  }).select("_id amount type source paidAt").lean();
   const result = summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices,
-    payments, paymentRefunds });
+    payments, paymentRefunds, onlinePayments });
   if (result.pos.unresolvedRefundInvoiceCount > 0) {
     const error = new Error("POS refund references missing invoice; closing is blocked");
     error.code = "POS_REFUND_ORPHANED";
