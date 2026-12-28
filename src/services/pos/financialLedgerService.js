@@ -17,6 +17,7 @@ const { requireFinancialStagingWrites, hasPosCapability } = require("./financial
 const { canonicalHash, validateIdempotencyKey, normalizeSaleIntent, normalizeRefundIntent } = require("./financialIntent");
 const { buildLocalTaxQrPayload } = require("../../utils/taxQr");
 const { BUSINESS_TAX_IDENTITY } = require("../../config/businessTaxIdentity");
+const { prepareStaffRequest, staffSnapshot, assertCanReturn } = require("./staffBenefits");
 const { formatPosDocumentNumber } = require("./posDocumentNumber");
 
 const TRANSACTION_OPTIONS = {
@@ -152,7 +153,12 @@ async function issueStagingInvoice(req, body, key, options = {}) {
           throw new PosFinancialError("POS_CATALOG_CONFLICT",
             "المنيو اتغيّر أثناء التأكيد. راجع أسعار الطلب الجديدة.", 409);
         }
-        const priced = pricePosCheckout(catalog, intent, {
+        const now = new Date();
+        const businessDate = await getBusinessDateAt(now);
+        // One instant decides both the meal's day and the invoice's day.
+        const staff = intent.staff
+          ? await prepareStaffRequest(intent, actor, { businessDate, session }) : null;
+        const priced = pricePosCheckout(catalog, staff ? staff.request : intent, {
           cashierDiscountCapHalalas: null,
         });
         const due = priced.totals.grossHalalas;
@@ -181,8 +187,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
           tender = { method: "app_receivable", reportedStatus: intent.appPaymentStatus };
         }
         const seq = await nextNumber(session, "sale");
-        const now = new Date();
-        const businessDate = await getBusinessDateAt(now);
+        const staffRecord = staff ? staffSnapshot(intent.staff, staff.member, priced.lines) : null;
         const docs = await PosInvoice.create([{
           ...seq, idempotencyKey: key, payloadHash: hash,
           publishedRevision: intent.revision,
@@ -191,6 +196,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
           appPaymentStatus: intent.appPaymentStatus || null,
           actor, lines: priced.lines, totals: priced.totals,
           invoiceDiscount: intent.invoiceDiscount, tender,
+          ...(staffRecord ? { staff: staffRecord } : {}),
           documentKind: isProductionDocument() ? "SIMPLIFIED_TAX_INVOICE" : "STAGING_TEST_NON_TAX",
           documentType: isProductionDocument() ? "SIMPLIFIED_TAX_INVOICE" : "STAGING_TEST_NON_TAX",
           note: isProductionDocument() ? "فاتورة ضريبية مبسطة" : "فاتورة تجريبية — غير ضريبية",
@@ -218,6 +224,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
           actor, at: now, details: {
             number: invoice.number, channel: intent.channel, totalHalalas: due,
             tender: ledgerType, ...split, publishedRevision: intent.revision,
+            ...(staffRecord ? { staff: staffRecord } : {}),
           } }];
         for (const line of priced.lines) {
           if (line.lineDiscountHalalas > 0) audit.push({
@@ -244,7 +251,7 @@ async function issueStagingInvoice(req, body, key, options = {}) {
       throw error;
     }
   } catch (error) {
-    if (error instanceof PosFinancialError && [400, 404, 409].includes(error.status)) {
+    if (error instanceof PosFinancialError && [400, 403, 404, 409].includes(error.status)) {
       await rejectOperation(key, error.code);
     }
     throw error;
@@ -319,6 +326,7 @@ async function recordStagingRefund(req, body, key, options = {}) {
         if (!invoice) {
           throw new PosFinancialError("POS_INVOICE_NOT_FOUND", "الفاتورة غير موجودة.", 404);
         }
+        assertCanReturn(invoice, intent.lines, actor);
         const resultLines = [];
         for (const entry of intent.lines) {
           const line = invoice.lines.find(l => l.id === entry.lineId);
@@ -372,7 +380,7 @@ async function recordStagingRefund(req, body, key, options = {}) {
           { invoiceId: invoice._id, "refunds.refundId": { $ne: docs[0]._id } },
           { $push: { refunds: {
             refundId: docs[0]._id, refundNumber: docs[0].number,
-            type: "refund", amountHalalas: -totals.grossHalalas,
+            type: "refund", amountHalalas: 0 - totals.grossHalalas,
             method: intent.method, recordedAt: now, businessDate: businessDate,
           } } }, { session }
         );
@@ -396,7 +404,7 @@ async function recordStagingRefund(req, body, key, options = {}) {
       throw error;
     }
   } catch (error) {
-    if (error instanceof PosFinancialError && [400, 404, 409].includes(error.status)) {
+    if (error instanceof PosFinancialError && [400, 403, 404, 409].includes(error.status)) {
       await rejectOperation(key, error.code);
     }
     throw error;

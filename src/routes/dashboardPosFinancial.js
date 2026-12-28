@@ -9,6 +9,8 @@ const { pricePosCheckout, PosFinancialError } = require("../services/pos/financi
 const { requireFinancialStagingWrites, hasPosCapability, getPosRuntimeStatus } = require("../services/pos/financialRuntime");
 const { issueStagingInvoice, recordStagingRefund, verifiedActor } = require("../services/pos/financialLedgerService");
 const { readOperation, abandonOperation, findOperationForActor } = require("../services/pos/operationService");
+const { normalizeStaffIntent } = require("../services/pos/financialIntent");
+const { prepareStaffRequest, staffSnapshot } = require("../services/pos/staffBenefits");
 const PosInvoice = require("../models/PosInvoice");
 const PosRefund = require("../models/PosRefund");
 const { isBranchOperator } = require("../constants/dashboardRoles");
@@ -66,8 +68,18 @@ router.post("/operations/:key/abandon", asyncHandler(async (req, res) => {
 router.post("/checkout/quote", asyncHandler(async (req, res) => {
   const doc = await getCatalog();
   try {
-    const quote = pricePosCheckout(doc, req.body, { cashierDiscountCapHalalas: null });
-    return res.json({ status: true, data: quote });
+    if (req.body?.staff == null) {
+      const quote = pricePosCheckout(doc, req.body, { cashierDiscountCapHalalas: null });
+      return res.json({ status: true, data: quote });
+    }
+    if (!Array.isArray(req.body.items)) {
+      throw new PosFinancialError("POS_CART_INVALID", "عدد أصناف السلة غير صحيح.");
+    }
+    const actor = await verifiedActor(req);
+    const intent = { ...req.body, staff: normalizeStaffIntent(req.body.staff, req.body.items.length) };
+    const { member, request } = await prepareStaffRequest(intent, actor);
+    const quote = pricePosCheckout(doc, request, { cashierDiscountCapHalalas: null });
+    return res.json({ status: true, data: { ...quote, staff: staffSnapshot(intent.staff, member, quote.lines) } });
   } catch (error) { return errorHandler(error, res); }
 }));
 router.post("/sales", asyncHandler(async (req, res) => {
@@ -118,4 +130,5 @@ router.get("/refunds/:id", asyncHandler(async (req, res) => {
   if (!refund) return errorResponse(res, 404, "POS_REFUND_NOT_FOUND", "المرتجع غير موجود.");
   return res.json({ status: true, data: refund });
 }));
+router.use("/staff", require("./dashboardPosStaff"));
 module.exports = router;
