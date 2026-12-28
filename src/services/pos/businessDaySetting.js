@@ -93,6 +93,17 @@ async function getBusinessDayCutoff(instant = new Date()) {
   const policy = await loadBusinessDayPolicy();
   return cutoffForBusinessDate(businessDateAtWithPolicy(instant, policy), policy);
 }
+// The restaurant sells past midnight, so the cutoff has to be changeable on
+// Production too. Same shape as the POS activation gate: a signed-in admin
+// confirming on the closing page, on the real POS-enabled production database.
+// It only ever schedules the NEXT business date; completed days never move.
+function isApprovedProductionCutoffMutation(options = {}) {
+  return options.adminConfirmed === true
+    && process.env.POS_PRODUCTION_ENABLED === "true"
+    && process.env.NODE_ENV === "production"
+    && mongoose.connection.name === "test"
+    && mongoose.connection.host === "mongodb.railway.internal";
+}
 function assertSafeStagingCutoffMutation(options = {}) {
   const disposableCiRs0 = options.testOnly === true
     && process.env.NODE_ENV === "test"
@@ -101,6 +112,7 @@ function assertSafeStagingCutoffMutation(options = {}) {
     && mongoose.connection.name === "basicdiet_pos_g_d091_ci_test"
     && mongoose.connection.host === "127.0.0.1";
   if (disposableCiRs0) return;
+  if (isApprovedProductionCutoffMutation(options)) return;
   if (!isPosStagingRuntime() ||
       mongoose.connection.name !== "basicdiet_pos_staging_test" ||
       mongoose.connection.host !== "mongodb-qxhu.railway.internal") {
@@ -116,6 +128,10 @@ async function scheduleBusinessDayCutoff({ newCutoff, actorId, actorRole, at = n
   const cutoff = parseBusinessDayCutoff(newCutoff);
   if (!actorId || !actorRole) {
     const error = new Error("Authenticated actor required");
+    error.status = 403; error.code = "FORBIDDEN"; throw error;
+  }
+  if (isApprovedProductionCutoffMutation(options) && !["admin", "superadmin"].includes(actorRole)) {
+    const error = new Error("تغيير نهاية يوم العمل متاح للمدير فقط.");
     error.status = 403; error.code = "FORBIDDEN"; throw error;
   }
   // Changes and audit must commit atomically. Fail closed on standalone:
@@ -169,5 +185,5 @@ module.exports = {
   normalizeCutoffPolicy, cutoffForBusinessDate, businessDayBoundsWithPolicy,
   businessDateAtWithPolicy, loadBusinessDayPolicy,
   getBusinessDayBounds, getBusinessDateAt, getBusinessDayCutoff,
-  scheduleBusinessDayCutoff,
+  scheduleBusinessDayCutoff, isApprovedProductionCutoffMutation,
 };

@@ -5,10 +5,11 @@
 // created subscriptions. Both counts and amounts are kept in the snapshot.
 const Payment = require("../../models/Payment");
 const PaymentRefund = require("../../models/PaymentRefund");
+const PosInvoice = require("../../models/PosInvoice");
 const Subscription = require("../../models/Subscription");
 const User = require("../../models/User");
 const { getBusinessDayBounds } = require("../pos/businessDaySetting");
-const { expectedTotals } = require("../pos/expectedTotals");
+const { expectedTotals, publishedPosChannels } = require("../pos/expectedTotals");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../pos/posClosingSetting");
 
 // Add-on purchases on an existing subscription are cash collected at the
@@ -242,8 +243,11 @@ function addOtherReceivables(serverTotals, channels) {
     },
   };
 }
-function reasonCodesFor({ version, summary, reconciliation, automatic }) {
+function reasonCodesFor({ version, summary, reconciliation, automatic, businessDayEnded = true }) {
   const codes = [];
+  // Closing a day that is still open hides every sale made after the submit,
+  // which is exactly how 2026-12-28 lost a whole night of invoices.
+  if (!businessDayEnded) codes.push("BUSINESS_DAY_NOT_ENDED");
   if (version === POS) {
     if (reconciliation.cashDifferenceHalala !== 0) codes.push("CASH_DIFFERENCE");
     if (reconciliation.networkDifferenceHalala !== 0) codes.push("NETWORK_DIFFERENCE");
@@ -262,6 +266,32 @@ function reasonCodesFor({ version, summary, reconciliation, automatic }) {
     : automatic.refundsHalala > 0) codes.push("SUBSCRIPTION_REFUNDS");
   return codes;
 }
+// A manual `other` row whose name is already a cashier channel — published on the
+// menu, or simply used on an invoice of this very day — would be added on top of
+// the invoices that already carry it, counting the same money twice.
+const channelKey = (value) => String(value || "").trim().toLowerCase().replace(/\s+/gu, "");
+const POS_CHANNEL_NAMES = ["restaurant", "therestaurant", "hungerstation", "keeta", "المطعم",
+  "مطعم", "هنجرستيشن", "هنقرستيشن", "هنجر", "كيتا"];
+async function posOwnedChannelKeys(version, date) {
+  if (version !== POS) return new Set();
+  const published = await publishedPosChannels();
+  const recorded = date ? await PosInvoice.distinct("channel", { businessDate: date }) : [];
+  return new Set([
+    ...POS_CHANNEL_NAMES,
+    ...published.flatMap(row => [channelKey(row.id), channelKey(row.label)]),
+    ...recorded.map(channelKey),
+  ].filter(Boolean));
+}
+function conflictingManualChannels(ownedKeys, channels) {
+  return (channels?.other || [])
+    .map(item => String(item?.name || "").trim())
+    .filter(name => name && ownedKeys.has(channelKey(name)));
+}
+async function manualChannelConflicts(version, date, channels) {
+  if (version !== POS) return [];
+  return conflictingManualChannels(await posOwnedChannelKeys(version, date), channels);
+}
+
 async function closingCalculations(date, closing, inputs, { useFrozen = false } = {}) {
   const snapshot = useFrozen ? closing?.snapshot : null;
   const version = snapshot?.closingVersion || await resolveClosingVersion(date, closing);
@@ -285,12 +315,14 @@ async function closingCalculations(date, closing, inputs, { useFrozen = false } 
     unknownSubscriptionHalala: safeHalala(automatic.unknownHalala),
     accountingRefundsHalala: safeHalala(automatic.refundsHalala),
   } : calculateClosing(inputs.channels, inputs.collections, automatic, inputs.confirmedSubscriptionCount));
-  const reasonCodes = snapshot?.reasonCodes ||
-    reasonCodesFor({ version, summary, reconciliation, automatic });
   const businessDayBounds = snapshot?.businessDayBounds || await getBusinessDayBounds(date);
+  const businessDayEnded = Date.now() >= new Date(businessDayBounds.end).getTime();
+  const reasonCodes = snapshot?.reasonCodes ||
+    reasonCodesFor({ version, summary, reconciliation, automatic, businessDayEnded });
   return { closingVersion: version, calculationMode: calculationMode(version), automatic,
     summary, expectedTotals: serverExpected, reconciliation,
-    reasonCodes, requiresReason: reasonCodes.length > 0, businessDayBounds,
+    reasonCodes, requiresReason: reasonCodes.length > 0, businessDayBounds, businessDayEnded,
+    manualChannelConflicts: snapshot ? [] : await manualChannelConflicts(version, date, inputs.channels),
     formulaVersion: snapshot?.formulaVersion || (version === POS ? FORMULA_VERSION : "legacy-v1") };
 }
 
@@ -306,13 +338,26 @@ function inputSnapshot(closing) {
 
 // A submitted closing is frozen, but the cashier can still sell on that day.
 // Report what the snapshot misses instead of letting it disappear silently.
+// Legacy snapshots carry `expectedTotals` too, so the comparison works for every
+// submitted closing. A LEGACY_V1 day that kept selling used to show nothing.
+function diffAfterClosing(live, frozen, closingVersion) {
+  const invoiceCount = live.pos.invoiceCount - frozen.pos.invoiceCount;
+  const refundCount = live.pos.refundCount - frozen.pos.refundCount;
+  const netHalalas = live.pos.netHalalas - frozen.pos.netHalalas;
+  const was = frozen.subscriptions || {};
+  const subscriptionPaymentCount = live.subscriptions.paymentCount - (was.paymentCount || 0);
+  const subscriptionHalalas =
+    live.subscriptions.cashHalalas + live.subscriptions.visaHalalas
+    - ((was.cashHalalas || 0) + (was.visaHalalas || 0));
+  if (!invoiceCount && !refundCount && !netHalalas
+    && !subscriptionPaymentCount && !subscriptionHalalas) return null;
+  return { invoiceCount, refundCount, netHalalas, subscriptionPaymentCount, subscriptionHalalas,
+    closingVersion };
+}
 async function posMovementsAfterClosing(date, closing, frozen) {
-  if (!closing || closing.status === "draft" || closing.snapshot?.closingVersion !== POS || !frozen?.pos) return null;
-  const { pos } = await expectedTotals(date);
-  const invoiceCount = pos.invoiceCount - frozen.pos.invoiceCount;
-  const refundCount = pos.refundCount - frozen.pos.refundCount;
-  return invoiceCount || refundCount
-    ? { invoiceCount, refundCount, netHalalas: pos.netHalalas - frozen.pos.netHalalas } : null;
+  if (!closing || closing.status === "draft" || !frozen?.pos) return null;
+  return diffAfterClosing(await expectedTotals(date), frozen,
+    closing.snapshot?.closingVersion || closing.closingVersion || LEGACY);
 }
 
 async function buildClosingView(closing, date) {
@@ -352,4 +397,10 @@ module.exports = {
   addOtherReceivables,
   reasonCodesFor,
   closingCalculations,
+  posMovementsAfterClosing,
+  diffAfterClosing,
+  posOwnedChannelKeys,
+  manualChannelConflicts,
+  conflictingManualChannels,
+  channelKey,
 };

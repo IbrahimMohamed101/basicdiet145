@@ -6,8 +6,8 @@ const { dashboardAuthMiddleware, dashboardRoleMiddleware } = require("../middlew
 const { isValidKSADateString } = require("../utils/date");
 const closingService = require("../services/dashboard/dailyCashClosingService");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../services/pos/posClosingSetting");
-const { publishedPosChannels } = require("../services/pos/expectedTotals");
 const { closingActivationState, activatePosClosing } = require("../services/pos/posClosingActivation");
+const { getBusinessDateAt, getBusinessDayBounds, scheduleBusinessDayCutoff } = require("../services/pos/businessDaySetting");
 const asyncHandler = require("../middleware/asyncHandler");
 
 const router = Router();
@@ -31,16 +31,7 @@ function text(value, limit, key) {
   if (normalized.length > limit) throw fail(400, "INVALID_FIELD", `${key} too long`);
   return normalized;
 }
-const channelKey = (value) => String(value || "").toLowerCase().replace(/\s+/gu, "");
-const POS_CHANNEL_NAMES = ["restaurant", "therestaurant", "hungerstation", "keeta", "المطعم",
-  "مطعم", "هنجرستيشن", "هنقرستيشن", "هنجر", "كيتا"];
-// Every channel on the cashier's menu is already counted from its invoices.
-async function posOwnedChannelNames(version) {
-  if (version !== POS) return new Set();
-  const published = await publishedPosChannels();
-  return new Set([...POS_CHANNEL_NAMES,
-    ...published.flatMap(row => [channelKey(row.id), channelKey(row.label)])].filter(Boolean));
-}
+const channelKey = (value) => String(value || "").trim().toLowerCase().replace(/\s+/gu, "");
 function parsePayload(body, version, posOwned = new Set()) {
   if (!body || typeof body !== "object" || Array.isArray(body))
     throw fail(400, "INVALID_INPUT", "Expected a closing object");
@@ -113,12 +104,35 @@ function handle(fn) {
   });
 }
 
+// Registered before "/:date" so the literal path is not parsed as a business date.
+// The page must open on the server's business day, never on the browser's calendar
+// date: after midnight those are different days and the cashier lands on an empty one.
+router.get("/current-business-date", handle(async (_req, res) => {
+  const businessDate = await getBusinessDateAt();
+  res.json({ status: true, data: { businessDate, ...await getBusinessDayBounds(businessDate) } });
+}));
+
+// Changing the end of the business day is a money-moving setting: admin only,
+// audited, and effective from the next business date only.
+router.post("/business-day-cutoff", dashboardRoleMiddleware(["admin"]), handle(async (req, res) => {
+  const newCutoff = text(req.body?.cutoff, 5, "cutoff");
+  const result = await scheduleBusinessDayCutoff({
+    newCutoff, actorId: req.dashboardUserId, actorRole: req.dashboardUserRole,
+  }, { adminConfirmed: true });
+  res.json({ status: true, data: result });
+}));
+
 router.get("/:date", handle(async (req, res) => {
   const date = dateParam(req);
   const closing = await DailyCashClosing.findOne({ businessDate: date }).lean();
   const data = await closingService.buildClosingView(closing, date);
-  if (data.closingVersion === LEGACY && !closing && ["admin", "superadmin"].includes(req.dashboardUserRole)) {
-    data.posActivation = await closingActivationState(date);
+  data.currentBusinessDate = await getBusinessDateAt();
+  if (data.closingVersion === LEGACY) {
+    // Read-only for everyone: the cashier has to be able to see *why* the
+    // cashier totals are not counted, even though only an admin can activate.
+    const canActivate = ["admin", "superadmin"].includes(req.dashboardUserRole);
+    const state = await closingActivationState(date);
+    data.posActivation = { ...state, canActivate, available: state.available && canActivate };
   }
   res.json({ status: true, data });
 }));
@@ -133,7 +147,7 @@ router.put("/:date", handle(async (req, res) => {
   const date = dateParam(req);
   const existingVersion = await DailyCashClosing.findOne({ businessDate: date }).select("closingVersion").lean();
   const version = await resolveClosingVersion(date, existingVersion);
-  const payload = parsePayload(req.body, version, await posOwnedChannelNames(version));
+  const payload = parsePayload(req.body, version, await closingService.posOwnedChannelKeys(version, date));
   const actor = req.dashboardUserId;
   const closing = await DailyCashClosing.findOneAndUpdate(
     { businessDate: date, status: "draft" },
@@ -157,6 +171,13 @@ router.post("/:date/submit", handle(async (req, res) => {
   if (!existing) throw fail(409, "NO_EDITABLE_CLOSING", "Save a draft before submitting, or closing already locked");
   const inputs = closingService.inputSnapshot(existing);
   const calculations = await closingService.closingCalculations(date, existing, inputs);
+  // A channel may have been published on the cashier menu, or recorded on an
+  // invoice, after the draft was saved. Re-check here so the same manual amount
+  // is never frozen on top of the invoices that already carry it.
+  if (calculations.manualChannelConflicts.length) {
+    throw fail(400, "MANUAL_CHANNEL_RECORDED_IN_POS",
+      `«${calculations.manualChannelConflicts.join("، ")}» محسوبة تلقائيًا من فواتير الكاشير؛ امسحها من القنوات اليدوية قبل الإرسال`);
+  }
   if (calculations.requiresReason && !inputs.discrepancyReason.trim()) {
     throw fail(400, "DISCREPANCY_REASON_REQUIRED", "وضح سبب اختلاف الاشتراكات أو المبالغ قبل الإرسال");
   }
