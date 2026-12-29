@@ -10,6 +10,9 @@ const { boundsForBusinessDate } = require("./businessDate");
 const KEY = "posClosingStartDate";
 const LEGACY = "LEGACY_V1";
 const POS = "POS_V2";
+// Audit entries need an entity id and the scheduler is not a person. This fixed
+// sentinel makes every scheduler-initiated activation findable as one group.
+const SCHEDULER_ACTOR_ID = new mongoose.Types.ObjectId("000000000000000005c4ed00");
 const MODES = Object.freeze({ LEGACY_V1: "legacy_calculate_closing", POS_V2: "pos_expected_totals" });
 function validDate(date) {
   if (typeof date !== "string") throw new TypeError("Invalid Saudi business date");
@@ -67,16 +70,23 @@ function assertStagingSeedRuntime(options = {}) {
     mongoose.connection.name === "basicdiet_pos_g1_ci_test" &&
     mongoose.connection.host === "127.0.0.1";
   if (localDisposableRs0) return;
+  const liveProductionPos = process.env.POS_PRODUCTION_ENABLED === "true" &&
+    process.env.NODE_ENV === "production" &&
+    mongoose.connection.name === "test" &&
+    mongoose.connection.host === "mongodb.railway.internal";
   // D-099: a signed-in admin confirming on the closing page is an approval equal
   // to the operator CLI's flag; database, host and POS gates stay the same.
   const approved = options.adminConfirmed === true ||
     (options.productionApproved === true && process.env.POS_CLOSING_ACTIVATION_APPROVED === "true");
-  const approvedProduction = approved &&
-    process.env.POS_PRODUCTION_ENABLED === "true" &&
-    process.env.NODE_ENV === "production" &&
-    mongoose.connection.name === "test" &&
-    mongoose.connection.host === "mongodb.railway.internal";
-  if (approvedProduction) return;
+  if (approved && liveProductionPos) return;
+  // The scheduler setting the policy once, on the owner's standing instruction
+  // that the server closes every business day by itself. Same database, host and
+  // POS gates as the admin path — only the initiator differs, and the audit entry
+  // records that. It still cannot reclassify a saved closing: the caller derives
+  // a start date after the latest one, and the transaction below re-checks.
+  const systemAutoClosing = options.systemAutoClosing === true &&
+    process.env.AUTO_DAILY_CLOSING_ENABLED !== "false";
+  if (systemAutoClosing && liveProductionPos) return;
   if (!isPosStagingRuntime() || mongoose.connection.name !== "basicdiet_pos_staging_test"
     || mongoose.connection.host !== "mongodb-qxhu.railway.internal") {
     const error = new Error("POS closing date writes are restricted to isolated Staging");
@@ -86,7 +96,11 @@ function assertStagingSeedRuntime(options = {}) {
 async function scheduleStartDate({ startDate, effectiveFrom, actorId, actorRole }, options = {}) {
   assertStagingSeedRuntime(options);
   validDate(startDate); validDate(effectiveFrom);
-  if (!actorId || !["admin", "superadmin"].includes(actorRole)) throw new Error("Admin actor required");
+  // The scheduler has no signed-in user; every other caller must name one.
+  const systemActor = options.systemAutoClosing === true && actorRole === "system" && !actorId;
+  if (!systemActor && (!actorId || !["admin", "superadmin"].includes(actorRole))) {
+    throw new Error("Admin actor required");
+  }
   // Never retroactively reclassify an already existing closing.
   if (startDate < effectiveFrom) throw new Error("Start date cannot precede effectiveFrom");
   const hello = await mongoose.connection.db.admin().command({ hello: 1 });
@@ -103,11 +117,15 @@ async function scheduleStartDate({ startDate, effectiveFrom, actorId, actorRole 
       if (existing) throw new Error("Existing closings prohibit retroactive activation");
       const changedAt = new Date();
       policy.changes.push({ effectiveFrom, startDate, changedAt: changedAt.toISOString(),
-        changedBy: String(actorId), changedByRole: actorRole });
+        changedBy: systemActor ? "system" : String(actorId), changedByRole: actorRole });
       if (row) { row.value = policy; row.markModified("value"); await row.save({ session }); }
       else await Setting.create([{ key: KEY, value: policy }], { session });
-      await ActivityLog.create([{ entityType: "settings", entityId: actorId,
-        action: "pos_closing_start_date_scheduled", byUserId: actorId, byRole: actorRole,
+      // `entityId` is required, so a scheduler-initiated entry carries the
+      // sentinel below; `byUserId` stays empty because no person did this.
+      await ActivityLog.create([{ entityType: "settings",
+        entityId: systemActor ? SCHEDULER_ACTOR_ID : actorId,
+        action: "pos_closing_start_date_scheduled",
+        byUserId: systemActor ? undefined : actorId, byRole: actorRole,
         meta: { key: KEY, effectiveFrom, startDate, previousStartDate: effectiveStartDate(effectiveFrom, { ...policy, changes: policy.changes.slice(0, -1) }), changedAt } }], { session });
       result = { effectiveFrom, startDate };
     }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
