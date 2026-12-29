@@ -5,9 +5,12 @@
 // only. Nobody types a number into it: an auto closing reports what the day
 // actually took, split by how the money arrived — cash, network, Moyasar.
 const DailyCashClosing = require("../../models/DailyCashClosing");
+const PosInvoice = require("../../models/PosInvoice");
 const { getBusinessDateAt, getBusinessDayBounds } = require("../pos/businessDaySetting");
 const { boundsForBusinessDate } = require("../pos/businessDate");
-const { POS, resolveClosingVersion, calculationMode } = require("../pos/posClosingSetting");
+const { POS, resolveClosingVersion, calculationMode, loadPolicy, scheduleStartDate } =
+  require("../pos/posClosingSetting");
+const { getPosRuntimeStatus } = require("../pos/financialRuntime");
 const { expectedTotals } = require("../pos/expectedTotals");
 const { closingCalculations } = require("./dailyCashClosingService");
 const { logger } = require("../../utils/logger");
@@ -18,6 +21,41 @@ const AUTO_NOTE = "تقفيلة تلقائية عند نهاية يوم العم
 function previousDate(date) {
   boundsForBusinessDate(date);
   return new Date(Date.parse(date + "T00:00:00Z") - DAY_MS).toISOString().slice(0, 10);
+}
+function nextDate(date) {
+  boundsForBusinessDate(date);
+  return new Date(Date.parse(date + "T00:00:00Z") + DAY_MS).toISOString().slice(0, 10);
+}
+
+// From which business date can the server own the closing? The first day the
+// cashier recorded an invoice — unless a saved closing already covers that day
+// or a later one, in which case it starts the day after the latest of them.
+// Those saved days were recorded by hand and are never reclassified.
+async function selfActivationStartDate() {
+  const [first] = await PosInvoice.find({ businessDate: { $exists: true } })
+    .sort({ businessDate: 1 }).limit(1).select("businessDate").lean();
+  if (!first?.businessDate) return null;
+  const [latestClosing] = await DailyCashClosing.find({})
+    .sort({ businessDate: -1 }).limit(1).select("businessDate").lean();
+  return latestClosing?.businessDate && latestClosing.businessDate >= first.businessDate
+    ? nextDate(latestClosing.businessDate)
+    : first.businessDate;
+}
+
+// Hema's requirement is that the server closes every day by itself, so nobody
+// has to remember to switch it on. The effective-dated policy still exists and
+// an admin can still set it deliberately; this only fills it in once when it is
+// missing entirely. Returns the start date it set, or null if it did nothing.
+async function ensureAutoClosingActivated() {
+  const policy = await loadPolicy();
+  if (policy.baselineStartDate || policy.changes.length) return null;
+  if (!(await getPosRuntimeStatus()).financialWritesEnabled) return null;
+  const startDate = await selfActivationStartDate();
+  if (!startDate) return null;
+  await scheduleStartDate({ startDate, effectiveFrom: startDate, actorRole: "system" },
+    { systemAutoClosing: true });
+  logger.info("Automatic daily closing activated itself", { startDate });
+  return startDate;
 }
 
 // The day that just ended is the one before the business date `now` falls in.
@@ -58,6 +96,11 @@ async function runAutoDailyClosing({ now = new Date(), businessDate = null } = {
   if (existing && existing.status !== "draft") {
     return { businessDate: date, closed: false, skipped: "ALREADY_CLOSED", status: existing.status };
   }
+  // Switch itself on if nobody ever did. A day that already carries a version
+  // keeps it, so this can only ever affect days with no closing at all.
+  if (!existing) await ensureAutoClosingActivated().catch(error =>
+    logger.error("Automatic daily closing could not activate itself",
+      { error: error.message }));
   const version = await resolveClosingVersion(date, existing);
   if (version !== POS) {
     return { businessDate: date, closed: false, skipped: "POS_CLOSING_NOT_ACTIVATED" };
@@ -130,4 +173,5 @@ async function processAutoDailyClosing({ now = new Date() } = {}) {
 }
 
 module.exports = { runAutoDailyClosing, processAutoDailyClosing, businessDateToClose,
-  autoInputs, previousDate, AUTO_NOTE };
+  autoInputs, previousDate, nextDate, selfActivationStartDate, ensureAutoClosingActivated,
+  AUTO_NOTE };

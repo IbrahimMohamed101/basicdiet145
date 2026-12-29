@@ -2,6 +2,7 @@
 
 const { Router } = require("express");
 const DailyCashClosing = require("../models/DailyCashClosing");
+const PosInvoice = require("../models/PosInvoice");
 const { dashboardAuthMiddleware, dashboardRoleMiddleware } = require("../middleware/dashboardAuth");
 const { isValidKSADateString } = require("../utils/date");
 const closingService = require("../services/dashboard/dailyCashClosingService");
@@ -179,6 +180,16 @@ router.put("/:date", handle(async (req, res) => {
   const existingVersion = await DailyCashClosing.findOne({ businessDate: date }).select("closingVersion").lean();
   const version = await resolveClosingVersion(date, existingVersion);
   const payload = parsePayload(req.body, version, await closingService.posOwnedChannelKeys(version, date));
+  // Twice an all-zero closing was hand-saved onto a day that already held a
+  // hundred cashier invoices, and the money vanished behind it. Reporting zero
+  // on a day the till recorded sales is never a count; it is a stale page or an
+  // empty form. Confirming the day's real figures still works as before.
+  if (version === POS && !existingVersion
+    && payload.collections.cashHalala === 0 && payload.collections.cardHalala === 0
+    && await PosInvoice.exists({ businessDate: date })) {
+    throw fail(409, "ZERO_CLOSING_ON_A_DAY_WITH_SALES",
+      "اليوم ده فيه فواتير كاشير، فمينفعش تتقفل بصفر؛ التقفيلة بتتحسب تلقائيًا آخر اليوم.");
+  }
   const actor = req.dashboardUserId;
   const closing = await DailyCashClosing.findOneAndUpdate(
     { businessDate: date, status: "draft" },

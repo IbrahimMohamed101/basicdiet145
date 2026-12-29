@@ -302,3 +302,104 @@ test("real rs0: an admin can close a day the scheduler missed, and only that", a
     }
   }
 });
+
+test("real rs0: the start date skips days a saved closing already covers", async () => {
+  await connect();
+  try {
+    const { selfActivationStartDate } =
+      require("../src/services/dashboard/autoDailyClosingService");
+    assert.equal(await selfActivationStartDate(), null, "no invoices, nothing to activate");
+
+    await PosInvoice.collection.insertMany([
+      { number: "AUTO-200001", idempotencyKey: "auto-span-1", channel: "restaurant",
+        tender: { method: "cash" }, totals: { grossHalalas: 100, vatHalalas: 0 },
+        businessDate: "2026-12-26", issuedAt: new Date("2026-12-26T10:00:00Z") },
+      { number: "AUTO-200002", idempotencyKey: "auto-span-2", channel: "restaurant",
+        tender: { method: "cash" }, totals: { grossHalalas: 100, vatHalalas: 0 },
+        businessDate: "2026-12-28", issuedAt: new Date("2026-12-28T10:00:00Z") },
+    ]);
+    // Nothing saved: the server can own every day the cashier ever recorded.
+    assert.equal(await selfActivationStartDate(), "2026-12-26");
+
+    // A hand-entered day is never reclassified, so it starts after the latest one.
+    const admin = await DashboardUser.findOne({ role: "admin" })
+      ?? await DashboardUser.create({ email: "admin2@auto-closing-ci.invalid", name: "admin",
+        passwordHash: "not-a-production-credential", role: "admin", isActive: true });
+    await DailyCashClosing.create({
+      businessDate: "2026-12-27", status: "submitted", closingVersion: "LEGACY_V1",
+      calculationMode: "legacy_calculate_closing",
+      channels: { restaurantHalala: 5000, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+      collections: { cashHalala: 5000, cardHalala: 0 },
+      snapshot: { closingVersion: "LEGACY_V1" },
+      createdBy: admin._id, history: [{ actor: admin._id, action: "submit" }],
+    });
+    assert.equal(await selfActivationStartDate(), "2026-12-28");
+  } finally {
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});
+
+test("real rs0: a day with sales refuses a hand-saved all-zero closing", async () => {
+  await connect();
+  let server;
+  try {
+    const admin = await activate(PAST_DAY);
+    const cashier = await DashboardUser.create({ email: "cashier2@auto-closing-ci.invalid",
+      name: "cashier", passwordHash: "not-a-production-credential",
+      role: "cashier", isActive: true });
+    await PosInvoice.collection.insertOne({ number: "AUTO-300001",
+      idempotencyKey: "auto-manual-block", channel: "restaurant", tender: { method: "cash" },
+      totals: { grossHalalas: 11250, vatHalalas: 0 }, businessDate: PAST_DAY,
+      issuedAt: new Date(`${PAST_DAY}T10:00:00Z`) });
+
+    const app = express();
+    app.use(express.json());
+    app.use("/api/dashboard/daily-closings", router);
+    server = await new Promise(resolve => {
+      const srv = app.listen(0, "127.0.0.1", () => resolve(srv));
+    });
+    const base = "http://127.0.0.1:" + server.address().port;
+
+    // This is the exact request that produced the all-zero closings twice.
+    const response = await fetch(`${base}/api/dashboard/daily-closings/${PAST_DAY}`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer " + issueDashboardAccessToken(cashier),
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ channels: { other: [] },
+        collections: { cashHalala: 0, cardHalala: 0 },
+        confirmedSubscriptionCount: null, discrepancyReason: "", notes: "" }),
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "ZERO_CLOSING_ON_A_DAY_WITH_SALES");
+    assert.equal(await DailyCashClosing.countDocuments({}), 0);
+
+    // Confirming the day's real figures by hand is still allowed, and is still
+    // editable afterwards: only the all-zero shape is refused.
+    const honest = await fetch(`${base}/api/dashboard/daily-closings/${PAST_DAY}`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer " + issueDashboardAccessToken(cashier),
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ channels: { other: [] },
+        collections: { cashHalala: 11250, cardHalala: 0 },
+        confirmedSubscriptionCount: null, discrepancyReason: "", notes: "" }),
+    });
+    assert.equal(honest.status, 201);
+    await DailyCashClosing.deleteMany({});
+
+    // The server still closes it, with the day's real money.
+    const closed = await fetch(`${base}/api/dashboard/daily-closings/${PAST_DAY}/auto-close`,
+      { method: "POST", headers: { Authorization: "Bearer " + issueDashboardAccessToken(admin),
+        "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(closed.status, 200);
+    assert.equal((await closed.json()).data.collections.cashHalala, 11250);
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    if (mongoose.connection.readyState) {
+      await mongoose.connection.dropDatabase().catch(() => {});
+      await mongoose.disconnect();
+    }
+  }
+});
