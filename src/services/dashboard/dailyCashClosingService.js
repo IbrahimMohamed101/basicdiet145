@@ -10,6 +10,7 @@ const Subscription = require("../../models/Subscription");
 const User = require("../../models/User");
 const { getBusinessDayBounds } = require("../pos/businessDaySetting");
 const { expectedTotals, publishedPosChannels } = require("../pos/expectedTotals");
+const { channelLabel } = require("../pos/channelLabels");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../pos/posClosingSetting");
 
 // Add-on purchases on an existing subscription are cash collected at the
@@ -412,6 +413,68 @@ function receiptFromTotals(totals, automatic) {
   };
 }
 
+// The day sheet in the order Hema asked for: what was sold (sales, then
+// subscriptions, each as net + VAT + total), the two counts, and then how the
+// money actually arrived. The two halves are the same money seen twice, so
+// they must come to the same riyal — `balanceHalala` is that proof, and it is
+// zero by construction unless a snapshot predates one of these fields.
+function receiptSheet(totals) {
+  const pos = totals?.pos || {};
+  const subscriptions = totals?.subscriptions || {};
+  const online = totals?.online || {};
+  const expected = totals?.expected || {};
+
+  const salesTotalHalala = safeHalala(pos.netHalalas);
+  const salesVatHalala = safeHalala(pos.vatHalalas);
+  const subscriptionsTotalHalala = safeHalala(subscriptions.grossHalalas);
+  const subscriptionsVatHalala = safeHalala(subscriptions.vatHalalas);
+  const combinedTotalHalala = salesTotalHalala + subscriptionsTotalHalala;
+
+  // Gateway money that bought neither a cashier invoice nor a subscription (a
+  // one-off order, a day plan). It arrived, so it is named rather than hidden.
+  const otherOnlineHalala = safeHalala(online.otherHalalas);
+  // Only a settled cash/terminal refund actually left the drawer today.
+  const subscriptionRefundHalala = safeHalala(subscriptions.refundCashHalalas)
+    + safeHalala(subscriptions.refundNetworkHalalas);
+  const grandTotalHalala = safeHalala(expected.grandTotalHalalas)
+    || combinedTotalHalala + otherOnlineHalala - subscriptionRefundHalala;
+
+  const apps = (pos.channels || [])
+    .filter(channel => String(channel.id) !== "restaurant")
+    .map(channel => ({ id: String(channel.id), label: channelLabel(channel),
+      invoiceCount: channel.invoiceCount ?? 0, halala: safeHalala(channel.netHalalas) }));
+
+  return {
+    sales: {
+      exVatHalala: salesTotalHalala - salesVatHalala,
+      vatHalala: salesVatHalala,
+      totalHalala: salesTotalHalala,
+      invoiceCount: pos.invoiceCount ?? 0,
+      refundCount: pos.refundCount ?? 0,
+    },
+    subscriptions: {
+      exVatHalala: subscriptionsTotalHalala - subscriptionsVatHalala,
+      vatHalala: subscriptionsVatHalala,
+      totalHalala: subscriptionsTotalHalala,
+      count: subscriptions.count ?? subscriptions.paymentCount ?? 0,
+    },
+    combinedTotalHalala,
+    otherOnlineHalala,
+    subscriptionRefundHalala,
+    grandTotalHalala,
+    balanceHalala: grandTotalHalala
+      - (combinedTotalHalala + otherOnlineHalala - subscriptionRefundHalala),
+    payments: {
+      cashHalala: safeHalala(expected.cashHalalas),
+      networkHalala: safeHalala(expected.networkHalalas),
+      moyasarHalala: Number.isSafeInteger(expected.moyasarHalalas)
+        ? expected.moyasarHalalas : safeHalala(online.moyasarHalalas),
+      apps,
+      appsTotalHalala: apps.reduce((sum, app) => sum + app.halala, 0),
+    },
+  };
+}
+
 async function buildClosingReceipt(closing, date) {
   const view = await buildClosingView(closing, date);
   const totals = view.expectedTotals;
@@ -426,6 +489,8 @@ async function buildClosingReceipt(closing, date) {
     frozen: Boolean(closing && closing.status !== "draft" && closing.snapshot),
     period: view.businessDayBounds,
     money: receiptFromTotals(totals, view.automatic),
+    // The ordered day sheet: sales, subscriptions, counts, then the payments.
+    sheet: receiptSheet(totals),
     pos: {
       invoiceCount: totals?.pos?.invoiceCount ?? 0,
       refundCount: totals?.pos?.refundCount ?? 0,
@@ -457,6 +522,7 @@ module.exports = {
   safeHalala,
   paymentMethod,
   receiptFromTotals,
+  receiptSheet,
   buildClosingReceipt,
   buildPaidSubscriptionSummary,
   subscriptionPaymentsForDate,

@@ -7,6 +7,8 @@ const PaymentRefund = require("../../models/PaymentRefund");
 const PosCatalog = require("../../models/PosCatalog");
 const { EMPTY_SUMMARY, addSummary, balanceKey, summarizeStaffInvoice } = require("./staffBenefits");
 const { getBusinessDayBounds } = require("./businessDaySetting");
+const { calculateVatBreakdownFromInclusiveTotal } = require("../../config/vat");
+const { CHANNEL_LABELS } = require("./channelLabels");
 
 // A cashier collection belongs to the day it was collected. A later refund is a
 // movement of its own day, so the collection is counted on `paidAt` whatever
@@ -178,14 +180,34 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
     }
   }
   // Gateway collections of the day, grouped by what was bought. Kept apart from
-  // cash/network because no one counts them at the counter.
+  // cash/network because no one counts them at the counter. Split by whether it
+  // bought a subscription: the day sheet reports subscriptions as one figure
+  // whichever way they were paid, so anything else through the gateway has to
+  // be named separately or the sheet stops adding up.
   let onlineHalalas = 0;
+  let onlineSubscriptionHalalas = 0, onlineSubscriptionCount = 0;
+  let onlineOtherHalalas = 0, onlineOtherCount = 0;
   const onlineByType = {};
   for (const payment of onlinePayments) {
     const gross = amount(payment.amount);
+    const type = String(payment.type || "unknown");
     onlineHalalas = checkedAdd(onlineHalalas, gross);
-    pushAmount(onlineByType, String(payment.type || "unknown"), gross);
+    pushAmount(onlineByType, type, gross);
+    if (SUBSCRIPTION_COLLECTION_PAYMENT_TYPES.includes(type)) {
+      onlineSubscriptionHalalas = checkedAdd(onlineSubscriptionHalalas, gross);
+      onlineSubscriptionCount += 1;
+    } else {
+      onlineOtherHalalas = checkedAdd(onlineOtherHalalas, gross);
+      onlineOtherCount += 1;
+    }
   }
+  // Everything a subscription brought in today, at the counter or through the
+  // gateway. VAT is never recorded on a payment, so it is extracted from the
+  // inclusive total with the system's own fixed 15% rule — once, on the total,
+  // so the net and the VAT add back to exactly the total.
+  const subscriptionGrossHalalas = checkedAdd(
+    checkedAdd(subscriptionCashHalalas, subscriptionVisaHalalas), onlineSubscriptionHalalas);
+  const subscriptionVat = calculateVatBreakdownFromInclusiveTotal(subscriptionGrossHalalas);
   const expectedCashHalalas = checkedAdd(
     checkedAdd(restaurantCashHalalas, subscriptionCashHalalas),
     -checkedAdd(appRefundCashHalalas, subscriptionRefundCashHalalas));
@@ -216,6 +238,11 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       paymentCount: payments.length,
       cashHalalas: subscriptionCashHalalas,
       visaHalalas: subscriptionVisaHalalas,
+      // The day sheet's «الاشتراكات»: counter plus gateway, with VAT extracted.
+      count: payments.length + onlineSubscriptionCount,
+      grossHalalas: subscriptionGrossHalalas,
+      vatHalalas: subscriptionVat.vatHalala,
+      exVatHalalas: subscriptionVat.subtotalExcludingVatHalala,
       refundCount: paymentRefunds.length,
       refundRecognizedHalalas: subscriptionRefundRecognizedHalalas,
       refundCashHalalas: subscriptionRefundCashHalalas,
@@ -227,6 +254,10 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
       paymentCount: onlinePayments.length,
       moyasarHalalas: onlineHalalas,
       byTypeHalalas: onlineByType,
+      subscriptionHalalas: onlineSubscriptionHalalas,
+      subscriptionCount: onlineSubscriptionCount,
+      otherHalalas: onlineOtherHalalas,
+      otherCount: onlineOtherCount,
     },
     expected: {
       cashHalalas: expectedCashHalalas,
@@ -276,9 +307,12 @@ async function expectedTotals(businessDate) {
     error.code = "POS_REFUND_ORPHANED";
     throw error;
   }
-  // Same names the cashier sees; frozen with the snapshot on submit.
+  // Same names the cashier sees; frozen with the snapshot on submit. A channel
+  // the menu never labelled still gets its Arabic name, so no sheet or report
+  // prints a raw id.
   const labels = new Map((await publishedPosChannels()).map(row => [row.id, row.label]));
-  result.pos.channels = result.pos.channels.map(row => ({ ...row, label: labels.get(row.id) || null }));
+  result.pos.channels = result.pos.channels
+    .map(row => ({ ...row, label: labels.get(row.id) || CHANNEL_LABELS[row.id] || null }));
   return result;
 }
 
