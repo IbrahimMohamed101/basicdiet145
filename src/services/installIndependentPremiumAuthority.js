@@ -7,6 +7,10 @@ const MenuOptionGroup = require("../models/MenuOptionGroup");
 const MenuProduct = require("../models/MenuProduct");
 const PremiumUpgradeConfig = require("../models/PremiumUpgradeConfig");
 const premiumService = require("./subscription/premiumUpgradeConfigService");
+const {
+  loadBaseMealProteins,
+  matchProteinForProduct,
+} = require("./subscription/premiumMealProteinLinkService");
 
 const SYSTEM_CURRENCY = "SAR";
 const SOURCE_TYPE_BY_KIND = Object.freeze({
@@ -178,6 +182,34 @@ async function resolveSourceIdentity(data = {}) {
   const relation = kind === "option"
     ? parseOptionalRelationId(data.relationId, sourceId)
     : null;
+
+  // The customer menu can only sell a Premium meal through a protein of the
+  // base meal, so a source that is not one would be saved but never shown.
+  const needsBaseMeal = !(relation && relation.sourceProductId)
+    && !(kind === "product" && isPremiumLargeSaladProduct(source));
+  const baseMeal = needsBaseMeal ? await loadBaseMealProteins() : null;
+  if (baseMeal) {
+    const protein = kind === "product"
+      ? matchProteinForProduct(source, baseMeal)
+      : baseMeal.attachedIds.has(String(source._id)) ? source : null;
+    if (!protein) {
+      throw createError(
+        "Premium source is not a protein of the subscription meal",
+        "PREMIUM_SOURCE_NOT_IN_MEAL",
+        422
+      );
+    }
+    return {
+      kind: "option",
+      sourceType: SOURCE_TYPE_BY_KIND.option,
+      source: protein,
+      sourceId: protein._id,
+      sourceProductId: baseMeal.product._id,
+      sourceGroupId: baseMeal.group._id,
+      selectionType: "premium_meal",
+      premiumKey: sourceKey(protein),
+    };
+  }
 
   return {
     kind,
@@ -417,7 +449,14 @@ async function independentCreateConfig(data = {}, adminId = null) {
   const { amount, currency } = validatePriceAndCurrency(data);
   await assertNoSourceConflict(identity);
 
-  const config = await PremiumUpgradeConfig.create({
+  // premiumKey is unique across archived rows too, so adding an item back after
+  // removing it has to revive its row instead of colliding with it.
+  const archived = await PremiumUpgradeConfig.findOne({
+    status: "archived",
+    premiumKey: identity.premiumKey,
+  });
+  const config = archived || new PremiumUpgradeConfig();
+  config.set({
     sourceType: identity.sourceType,
     sourceId: identity.sourceId,
     sourceProductId: identity.sourceProductId || null,
@@ -437,7 +476,10 @@ async function independentCreateConfig(data = {}, adminId = null) {
       authoringContract: "independent_premium_authority.v2",
     },
     sourceSnapshot: sourceSnapshot(identity),
+    archiveReason: null,
+    revision: archived ? Number(archived.revision || 1) + 1 : 1,
   });
+  await config.save();
 
   return independentGetConfigDetail(String(config._id));
 }

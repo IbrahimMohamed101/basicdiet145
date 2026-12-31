@@ -22,7 +22,10 @@ const {
 const { applyPromoCodeToSubscriptionQuote } = require("../promoCodeService");
 const { getRestaurantBusinessDate } = require("../restaurantHoursService");
 const { resolveCanonicalPremiumIdentity, normalizePremiumItemKey } = require("../../utils/subscription/premiumIdentity");
-const { resolveSubscriptionPremiumUpgradePricing } = require("./premiumUpgradeConfigService");
+const {
+  loadClientPremiumUpgradeConfigState,
+  resolveSubscriptionPremiumUpgradePricing,
+} = require("./premiumUpgradeConfigService");
 const {
   stripAddonDurationsUnlessAllowed,
   normalizeAddonDurationDays,
@@ -53,6 +56,7 @@ async function findMenuPremiumOptionsByIds(ids) {
   if (!ids.length) return [];
   const group = await MenuOptionGroup.findOne({ key: "proteins", isActive: true }).lean();
   if (!group) return [];
+  const premiumConfigState = await loadClientPremiumUpgradeConfigState();
   const rows = await MenuOption.find({
     _id: { $in: ids },
     groupId: group._id,
@@ -61,8 +65,10 @@ async function findMenuPremiumOptionsByIds(ids) {
     isAvailable: { $ne: false },
     availableForSubscription: { $ne: false },
     ...availableForChannelQuery("subscription"),
-    extraPriceHalala: { $gt: 0 },
-  }).lean();
+  }).lean().then((options) => options.filter((option) => (
+    Number(option.extraPriceHalala || 0) > 0
+    || premiumConfigState.isAllowed(option.premiumKey || option.key)
+  )));
   const catalogItemsById = await loadCatalogItemsByIdForDocs(rows);
   return filterGloballyAvailable(rows, catalogItemsById);
 }
