@@ -116,7 +116,9 @@ async function getMenuGroupId(groupKey, session) {
 
 function mapMenuProteinOption(option, upgradeDeltaHalalaByKey = new Map()) {
   const proteinKey = String(option.key || option.premiumKey || "").trim().toLowerCase();
-  const isPremium = option.isPremium === true || isSubscriptionPremiumMealProteinKey(proteinKey);
+  const isPremium = option.isPremium === true
+    || isSubscriptionPremiumMealProteinKey(proteinKey)
+    || upgradeDeltaHalalaByKey.has(proteinKey);
   const premiumExtraFeeHalala = isPremium
     ? (upgradeDeltaHalalaByKey.get(proteinKey) ?? 0)
     : 0;

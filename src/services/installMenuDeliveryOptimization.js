@@ -104,11 +104,21 @@ function isMenuMutationRequest(req) {
 function menuMutationCacheInvalidationMiddleware(req, res, next) {
   if (!isMenuMutationRequest(req)) return next();
 
-  res.once("finish", () => {
+  const invalidateOnSuccess = () => {
     if (res.statusCode >= 200 && res.statusCode < 400) {
       invalidateMenuDeliveryOptimizationCache();
     }
-  });
+  };
+  // Clear before the response leaves, so a client that refetches as soon as its
+  // save succeeds can never be served the previous menu.
+  if (typeof res.end === "function") {
+    const end = res.end;
+    res.end = function endAfterMenuInvalidation(...args) {
+      invalidateOnSuccess();
+      return end.apply(this, args);
+    };
+  }
+  res.once("finish", invalidateOnSuccess);
   return next();
 }
 

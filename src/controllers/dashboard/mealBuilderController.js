@@ -1,6 +1,10 @@
 "use strict";
 
+const MealBuilderConfig = require("../../models/MealBuilderConfig");
+const ProductGroupOption = require("../../models/ProductGroupOption");
 const mealBuilderService = require("../../services/subscription/dashboardMealPlannerDashboardService");
+const liveItemsService = require("../../services/subscription/mealPlannerLiveItemsService");
+const { isRelationPaused } = require("../../services/subscription/mealPlannerClosedItemPolicy");
 const dashboardCatalogService = require("../../services/subscription/dashboardMealBuilderAuthoringContractService");
 const menuCatalogService = require("../../services/orders/menuCatalogService");
 const errorResponse = require("../../utils/errorResponse");
@@ -141,6 +145,34 @@ function mealBuilderMutationError(code, message, status, details) {
   return error;
 }
 
+/**
+ * Options already saved in the current draft, and those among them whose
+ * product link is only switched off. Saving the card again must not silently
+ * reopen them.
+ */
+async function savedDraftOptions({ productContextId, sourceGroupId, optionIds }) {
+  const draft = await MealBuilderConfig.findOne({ status: "draft", isCurrent: true })
+    .sort({ updatedAt: -1 })
+    .lean();
+  const saved = new Set((draft?.sections || [])
+    .filter((section) => (
+      String(section.productContextId || "") === productContextId &&
+      String(section.sourceGroupId || "") === sourceGroupId
+    ))
+    .flatMap((section) => (section.selectedOptionIds || []).map(String)));
+  const candidates = optionIds.filter((optionId) => saved.has(optionId));
+  if (!candidates.length) return { savedIds: saved, pausedIds: new Set() };
+  const relations = await ProductGroupOption.find({
+    productId: productContextId,
+    groupId: sourceGroupId,
+    optionId: { $in: candidates },
+  }).lean();
+  return {
+    savedIds: saved,
+    pausedIds: new Set(relations.filter(isRelationPaused).map((relation) => String(relation.optionId))),
+  };
+}
+
 async function ensureProductScopedOptionRelations({
   payload = {},
   sectionKey,
@@ -164,6 +196,7 @@ async function ensureProductScopedOptionRelations({
   //
   // Premium/system-managed options remain excluded: a standard Meal Builder
   // card must never create product relations for them as a side effect.
+  const { savedIds, pausedIds } = await savedDraftOptions({ productContextId, sourceGroupId, optionIds });
   for (const optionId of optionIds) {
     const detail = await menuCatalogService.getOption(optionId, { includeInactive: true });
     const option = detail?.option || detail;
@@ -210,6 +243,7 @@ async function ensureProductScopedOptionRelations({
         actor
       );
     }
+    if (pausedIds.has(optionId) || (savedIds.has(optionId) && option?.isActive === false)) continue;
     await menuCatalogService.createProductGroupOption(
       productContextId,
       sourceGroupId,
@@ -275,6 +309,36 @@ const getPublished = wrap(async (req, res) => {
     }),
   });
 });
+
+const getLiveItems = wrap(async (_req, res) =>
+  send(res, await liveItemsService.getLiveItems())
+);
+
+const setLiveItemOpen = wrap(async (req, res) =>
+  send(
+    res,
+    await liveItemsService.setLiveItemOpen({
+      type: req.params.type,
+      itemId: req.params.itemId,
+      isOpen: req.body?.isOpen,
+      actor: actorFromRequest(req),
+    })
+  )
+);
+
+const addLiveItem = wrap(async (req, res) =>
+  send(
+    res,
+    await liveItemsService.addLiveItem({
+      sectionKey: req.body?.sectionKey,
+      optionId: req.body?.optionId,
+      name: req.body?.name,
+      nutrition: req.body?.nutrition,
+      actor: actorFromRequest(req),
+    }),
+    201
+  )
+);
 
 const openDraft = wrap(async (req, res) =>
   send(
@@ -496,6 +560,7 @@ const removeOption = wrap(async (req, res) =>
 );
 
 module.exports = {
+  addLiveItem,
   addOptions,
   addProducts,
   createDraft,
@@ -503,6 +568,7 @@ module.exports = {
   deleteSection,
   getCatalog,
   getHydratedDraft,
+  getLiveItems,
   getMealBuilder,
   getPicker,
   getPublished,
@@ -513,6 +579,7 @@ module.exports = {
   removeProduct,
   replaceItems,
   resetDraft,
+  setLiveItemOpen,
   updateDraft,
   updateSection,
   validateDraft,

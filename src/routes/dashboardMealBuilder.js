@@ -17,6 +17,9 @@ router.use(
 router.get("/", asyncHandler(controller.getMealBuilder));
 router.get("/catalog", asyncHandler(controller.getCatalog));
 router.get("/published", asyncHandler(controller.getPublished));
+router.get("/live-items", asyncHandler(controller.getLiveItems));
+router.post("/live-items", asyncHandler(controller.addLiveItem));
+router.patch("/live-items/:type/:itemId", asyncHandler(controller.setLiveItemOpen));
 router.get("/draft", asyncHandler(controller.openDraft));
 router.get("/draft/hydrated", asyncHandler(controller.getHydratedDraft));
 router.post("/draft", asyncHandler(controller.createDraft));
