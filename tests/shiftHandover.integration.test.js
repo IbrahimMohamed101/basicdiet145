@@ -15,11 +15,11 @@ const ksa = (value) => new Date(`${value}:00+03:00`);
 const DAY = "2026-03-10";
 const allOk = () => SHIFT_CHECKLIST.map(({ key }) => ({ key, status: "ok" }));
 const code = (expected) => (error) => { assert.equal(error.code, expected, error.message); return true; };
-const roster = (pins = {}) => ({ employees: [
-  { id: "morning", name: "موظف الصبح", shift: { start: "09:00", end: "18:00", receiverId: "night" }, pin: pins.morning },
-  { id: "mid", name: "موظف النص", shift: { start: "13:00", end: "22:00", receiverId: "night" } },
-  { id: "night", name: "موظف الليل", shift: { start: "17:00", end: "02:00", receiverId: "morning" }, pin: pins.night },
-] });
+const roster = (pins = {}) => ({
+  employees: [{ id: "ahmed", name: "أحمد", pin: pins.ahmed }, { id: "omar", name: "عمر", pin: pins.omar }, { id: "ali", name: "علي" }],
+  shifts: [{ id: "morning", start: "09:00", end: "18:00" }, { id: "mid", start: "13:00", end: "22:00" },
+    { id: "night", start: "17:00", end: "02:00" }],
+});
 
 test("shift handover", async (t) => {
   const uri = process.env.MONGO_URI_TEST;
@@ -38,10 +38,10 @@ test("shift handover", async (t) => {
     await Promise.all([ShiftHandover.deleteMany({}), ShiftHandoverSettings.deleteMany({})]);
     await service.saveSettings(roster(pins), { id: String(admin._id) }, ksa(`${DAY}T08:00`));
   };
-  const handOver = (now, body = {}, employeeId = "morning", shiftDate = DAY) => service.handOver({ shiftDate, employeeId, actor,
-    now: ksa(now), body: { employeeId, items: allOk(), ...body } });
-  const receive = (now, body = {}, employeeId = "morning", shiftDate = DAY) => service.receive({ shiftDate, employeeId, actor,
-    now: ksa(now), body: { employeeId: "night", ...body } });
+  const handOver = (now, body = {}, shiftId = "morning") => service.handOver({ shiftDate: DAY, shiftId, actor,
+    now: ksa(now), body: { employeeId: "ahmed", items: allOk(), ...body } });
+  const receive = (now, body = {}, shiftId = "morning") => service.receive({ shiftDate: DAY, shiftId, actor,
+    now: ksa(now), body: { employeeId: "omar", ...body } });
 
   await t.test("nothing is shown before the schedule is set up", async () => {
     const current = await service.currentShifts();
@@ -71,28 +71,37 @@ test("shift handover", async (t) => {
       items: [{ key: "expiry", status: "issue", note: "لبن بكرة ينتهي" }, ...allOk().slice(1)] })));
     assert.deepEqual(attempts.map((attempt) => attempt.status).sort(), ["fulfilled", "rejected"]);
     assert.equal((await states(`${DAY}T17:31`))[`${DAY}:morning`], "awaiting");
-    await assert.rejects(receive(`${DAY}T17:35`, { employeeId: "morning" }), code("SHIFT_INVALID"));
+    await assert.rejects(receive(`${DAY}T17:35`, { employeeId: "ahmed" }), code("SHIFT_INVALID"));
+    await assert.rejects(receive(`${DAY}T17:35`, { employeeId: undefined }), code("SHIFT_INVALID"));
     await receive(`${DAY}T17:40`, { findings: [{ key: "cleaning", note: "الأرض مش نضيفة" }], notes: "تمام" });
     await assert.rejects(receive(`${DAY}T17:41`), code("SHIFT_ALREADY_RECEIVED"));
     await assert.rejects(handOver(`${DAY}T17:42`), code("SHIFT_ALREADY_HANDED_OVER"));
 
     // Renaming, re-timing and removing people later must not rewrite the signed day.
-    await service.saveSettings({ employees: [
-      { id: "morning", name: "اسم جديد", shift: { start: "10:00", end: "19:00", receiverId: "mid" } },
-      { id: "mid", name: "موظف النص" }] }, { id: String(admin._id) }, ksa("2026-03-12T10:00"));
+    await service.saveSettings({ employees: [{ id: "ahmed", name: "اسم جديد" }, { id: "ali", name: "علي" }],
+      shifts: [{ id: "morning", start: "10:00", end: "19:00" }] }, { id: String(admin._id) }, ksa("2026-03-12T10:00"));
     const { shifts } = await service.shiftHistory("2026-03", { now: ksa("2026-03-12T10:00") });
     const signed = shifts.find((shift) => shift.id === `${DAY}:morning`);
     assert.equal(signed.state, "received");
-    assert.equal(signed.employeeName, "موظف الصبح");
-    assert.equal(signed.end, "18:00");
+    assert.equal(signed.handedOver.name, "أحمد");
+    assert.equal(signed.endsAt.toISOString(), ksa(`${DAY}T18:00`).toISOString());
     assert.equal(signed.notes, "التلاجة محتاجة فني");
     assert.equal(signed.items[0].note, "لبن بكرة ينتهي");
-    assert.equal(signed.received.name, "موظف الليل");
+    assert.equal(signed.received.name, "عمر", "removed staff keep their signature");
     assert.deepEqual(signed.received.findings, [{ key: "cleaning", note: "الأرض مش نضيفة" }]);
     assert.equal(signed.handedOver.pinVerified, false);
     assert.equal("account" in signed.handedOver, false, "the login is for the manager only");
     assert.equal(shifts.find((shift) => shift.id === `${DAY}:night`).state, "missed");
-    assert.equal(shifts.find((shift) => shift.id === `${DAY}:night`).employeeName, "موظف الليل", "removed staff keep their name");
+  });
+
+  await t.test("staff swap freely: any name can sign any shift", async () => {
+    await reset();
+    await handOver(`${DAY}T17:30`, { employeeId: "ali" });
+    await receive(`${DAY}T17:40`, { employeeId: "ahmed" });
+    await handOver(`${DAY}T21:30`, { employeeId: "ahmed" }, "mid");
+    const { shifts } = await service.currentShifts({ now: ksa(`${DAY}T21:31`) });
+    assert.deepEqual(shifts.filter((shift) => shift.handedOver).map((shift) => [shift.shiftId, shift.handedOver.name]),
+      [["morning", "علي"], ["mid", "أحمد"]]);
   });
 
   await t.test("late is measured, and closed days cannot be filled in afterwards", async () => {
@@ -116,7 +125,7 @@ test("shift handover", async (t) => {
   });
 
   await t.test("a PIN proves who signed, in Arabic or Latin digits, and locks after five misses", async () => {
-    await reset({ morning: "4821", night: "7350" });
+    await reset({ ahmed: "4821", omar: "7350" });
     await assert.rejects(handOver(`${DAY}T17:30`), code("SHIFT_PIN_WRONG"));
     await handOver(`${DAY}T17:30`, { pin: "٤٨٢١" });
     assert.equal((await ShiftHandover.findById(`${DAY}:morning`)).handedOver.pinVerified, true);
@@ -129,17 +138,21 @@ test("shift handover", async (t) => {
     await receive(`${DAY}T17:46`, { pin: "7350" });
     const settings = await service.getSettings(ksa(`${DAY}T18:00`));
     assert.equal(JSON.stringify(settings).includes("pinHash"), false);
-    assert.deepEqual(settings.employees.map((employee) => employee.hasPin), [true, false, true]);
+    assert.deepEqual(settings.employees.map((employee) => employee.hasPin), [true, true, false]);
   });
 
   await t.test("settings reject a roster that cannot work", async () => {
-    const save = (edit) => { const body = roster(); edit(body.employees); return service.saveSettings(body, { id: String(admin._id) }); };
-    await assert.rejects(save((rows) => { rows[0].shift.receiverId = "morning"; }), code("SHIFT_INVALID"));
-    await assert.rejects(save((rows) => { rows[0].shift.receiverId = "ghost"; }), code("SHIFT_INVALID"));
-    await assert.rejects(save((rows) => { rows[0].shift.end = "25:00"; }), code("SHIFT_INVALID"));
-    await assert.rejects(save((rows) => { rows[1].name = rows[0].name; }), code("SHIFT_INVALID"));
-    await assert.rejects(save((rows) => { rows[0].pin = "12"; }), code("SHIFT_INVALID"));
-    await assert.rejects(save((rows) => rows.forEach((row) => { delete row.shift; })), code("SHIFT_INVALID"));
+    const save = (edit) => { const body = roster(); edit(body); return service.saveSettings(body, { id: String(admin._id) }); };
+    for (const edit of [
+      (body) => { body.employees.length = 1; },
+      (body) => { body.employees[1].name = body.employees[0].name; },
+      (body) => { body.employees[0].pin = "12"; },
+      (body) => { body.employees[0].id = "a:b"; },
+      (body) => { body.shifts = []; },
+      (body) => { body.shifts[0].end = "25:00"; },
+      (body) => { body.shifts[1] = { ...body.shifts[0], id: "copy" }; },
+      (body) => { body.shifts[1].id = body.shifts[0].id; },
+    ]) await assert.rejects(save(edit), code("SHIFT_INVALID"), String(edit));
   });
 
   await t.test("every role reads and signs, only managers edit the schedule", async () => {

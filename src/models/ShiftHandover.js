@@ -11,18 +11,15 @@ const signature = {
   accountEmail: { type: String, default: null },
 };
 
-// One signed handover per employee shift. `_id` is "<shiftDate>:<employeeId>":
+// One signed handover per shift. `_id` is "<shiftDate>:<shiftId>":
 // production never builds indexes at startup, so the built-in _id index is what
 // makes a second handover of the same shift impossible and history range-scannable.
 const schema = new mongoose.Schema({
   _id: { type: String, required: true },
   shiftDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
-  // The schedule as it was when signed; later schedule edits must not rewrite it.
+  // The times as they were when signed; later edits must not rewrite them.
   shift: {
-    employeeId: { type: String, required: true },
-    employeeName: { type: String, required: true },
-    receiverId: { type: String, required: true },
-    receiverName: { type: String, required: true },
+    id: { type: String, required: true },
     start: { type: String, required: true },
     end: { type: String, required: true },
   },

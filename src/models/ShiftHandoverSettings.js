@@ -4,11 +4,10 @@ const mongoose = require("../config/mongooseCompat");
 // Single document (_id "default").
 const schema = new mongoose.Schema({
   _id: { type: String, default: "default" },
-  // Removed employees stay with isActive=false so old days keep their names.
+  // Whoever may sign. Not tied to a shift: people swap, the hours do not.
   employees: [{ _id: false,
     id: { type: String, required: true },
     name: { type: String, required: true, maxlength: 60 },
-    isActive: { type: Boolean, default: true },
     pinHash: { type: String, default: null },
     pinFailures: { type: Number, default: 0 },
     pinLockedUntil: { type: Date, default: null },
@@ -17,8 +16,7 @@ const schema = new mongoose.Schema({
   schedules: [{ _id: false,
     effectiveFrom: { type: String, required: true },
     shifts: [{ _id: false,
-      employeeId: { type: String, required: true },
-      receiverId: { type: String, required: true },
+      id: { type: String, required: true },
       start: { type: String, required: true },
       end: { type: String, required: true },
     }],

@@ -1,5 +1,6 @@
 "use strict";
-// Shift handover: the employee leaving signs the checklist, the next one signs
+// Shift handover. A shift is only its hours: whoever works it picks their own name.
+// The employee leaving signs the checklist, the next one signs
 // for receiving it. Once received the record is final; there is no edit path.
 const bcrypt = require("bcryptjs");
 const ShiftHandover = require("../../models/ShiftHandover");
@@ -23,7 +24,7 @@ class ShiftHandoverError extends Error {
 const fail = (status, code, message) => { throw new ShiftHandoverError(status, code, message); };
 const invalid = (message) => fail(400, "SHIFT_INVALID", message);
 
-const recordId = (shiftDate, employeeId) => `${shiftDate}:${employeeId}`;
+const recordId = (shiftDate, shiftId) => `${shiftDate}:${shiftId}`;
 const at = (date, time) => new Date(`${date}T${time}:00+03:00`); // KSA has no DST
 
 function shiftWindow(shiftDate, { start, end }) {
@@ -64,7 +65,7 @@ const signatureView = (signature, isAdmin) => signature && {
 function shiftView(shiftDate, shift, record, now, isAdmin) {
   const window = shiftWindow(shiftDate, shift);
   return {
-    id: recordId(shiftDate, shift.employeeId), shiftDate, ...shift, ...window,
+    id: recordId(shiftDate, shift.id), shiftDate, shiftId: shift.id, ...window,
     state: shiftState(window, record, now),
     items: record?.items ?? [], notes: record?.notes ?? "",
     handedOver: record ? { ...signatureView(record.handedOver, isAdmin),
@@ -78,16 +79,13 @@ function shiftView(shiftDate, shift, record, now, isAdmin) {
 async function shiftsBetween(settings, from, to, now, isAdmin) {
   const records = await ShiftHandover.find({ _id: { $gte: `${from}:`, $lt: `${to};` } }).lean();
   const byId = new Map(records.map((record) => [record._id, record]));
-  const names = new Map(settings.employees.map((employee) => [employee.id, employee.name]));
   const views = [];
   for (let date = from; date <= to; date = addDaysToKSADateString(date, 1)) {
-    for (const { employeeId, receiverId, start, end } of scheduleOn(settings, date)) {
-      const id = recordId(date, employeeId);
-      if (byId.has(id)) continue; // the signed copy wins over the live schedule
+    for (const shift of scheduleOn(settings, date)) {
+      if (byId.has(recordId(date, shift.id))) continue; // the signed copy wins over the live schedule
       // Shifts that ended before the feature was switched on are not misses.
-      if (shiftWindow(date, { start, end }).endsAt <= settings.startedAt) continue;
-      views.push(shiftView(date, { employeeId, receiverId, start, end,
-        employeeName: names.get(employeeId), receiverName: names.get(receiverId) }, null, now, isAdmin));
+      if (shiftWindow(date, shift).endsAt <= settings.startedAt) continue;
+      views.push(shiftView(date, shift, null, now, isAdmin));
     }
   }
   for (const record of records) views.push(shiftView(record.shiftDate, record.shift, record, now, isAdmin));
@@ -95,8 +93,7 @@ async function shiftsBetween(settings, from, to, now, isAdmin) {
 }
 
 const loadSettings = () => ShiftHandoverSettings.findById("default").lean();
-const employeesView = (settings) => settings.employees.filter((employee) => employee.isActive)
-  .map(({ id, name, pinHash }) => ({ id, name, hasPin: Boolean(pinHash) }));
+const employeesView = (settings) => settings.employees.map(({ id, name, pinHash }) => ({ id, name, hasPin: Boolean(pinHash) }));
 
 async function currentShifts({ isAdmin = false, now = new Date() } = {}) {
   const settings = await loadSettings();
@@ -134,7 +131,7 @@ const latinDigits = (value) => String(value).replace(/[٠-٩۰-۹]/g, (digit) =>
 
 /** Who is signing, proven by their PIN when they have one. */
 async function sign(settings, { employeeId, pin }, actor, now) {
-  const employee = settings.employees.find((row) => row.isActive && row.id === employeeId);
+  const employee = settings.employees.find((row) => row.id === employeeId);
   if (!employee) invalid("اختار اسمك من القائمة.");
   if (employee.pinHash) {
     if (employee.pinLockedUntil > now) {
@@ -170,12 +167,12 @@ function parseItems(items) {
   });
 }
 
-async function handOver({ shiftDate, employeeId, body = {}, actor, now = new Date() }) {
+async function handOver({ shiftDate, shiftId, body = {}, actor, now = new Date() }) {
   if (!isValidKSADateString(shiftDate)) invalid("تاريخ الشيفت غير صالح.");
   const settings = await loadSettings();
-  const shift = settings && scheduleOn(settings, shiftDate).find((row) => row.employeeId === employeeId);
+  const shift = settings && scheduleOn(settings, shiftDate).find((row) => row.id === shiftId);
   if (!shift) fail(404, "SHIFT_NOT_FOUND", "الشيفت ده مش موجود في الجدول.");
-  if (await ShiftHandover.exists({ _id: recordId(shiftDate, employeeId) })) {
+  if (await ShiftHandover.exists({ _id: recordId(shiftDate, shiftId) })) {
     fail(409, "SHIFT_ALREADY_HANDED_OVER", "الشيفت ده اتسلّم خلاص.");
   }
   const state = shiftState(shiftWindow(shiftDate, shift), null, now);
@@ -184,12 +181,10 @@ async function handOver({ shiftDate, employeeId, body = {}, actor, now = new Dat
   const items = parseItems(body.items);
   const notes = text(body.notes, 1000, "الملاحظات");
   const handedOver = await sign(settings, body, actor, now);
-  const name = (id) => settings.employees.find((employee) => employee.id === id).name;
   try {
     const record = await ShiftHandover.create({
-      _id: recordId(shiftDate, employeeId), shiftDate, status: "handed_over", items, notes, handedOver,
-      shift: { employeeId, employeeName: name(employeeId), receiverId: shift.receiverId,
-        receiverName: name(shift.receiverId), start: shift.start, end: shift.end },
+      _id: recordId(shiftDate, shiftId), shiftDate, status: "handed_over", items, notes, handedOver,
+      shift: { id: shift.id, start: shift.start, end: shift.end },
     });
     return { id: record._id };
   } catch (error) {
@@ -198,9 +193,9 @@ async function handOver({ shiftDate, employeeId, body = {}, actor, now = new Dat
   }
 }
 
-async function receive({ shiftDate, employeeId, body = {}, actor, now = new Date() }) {
+async function receive({ shiftDate, shiftId, body = {}, actor, now = new Date() }) {
   const [settings, record] = await Promise.all([loadSettings(),
-    ShiftHandover.findById(recordId(shiftDate, employeeId)).lean()]);
+    ShiftHandover.findById(recordId(shiftDate, shiftId)).lean()]);
   if (!settings || !record) fail(404, "SHIFT_NOT_HANDED_OVER", "الشيفت ده لسه متسلّمش.");
   if (record.status === "received") fail(409, "SHIFT_ALREADY_RECEIVED", "الشيفت ده اتستلم خلاص.");
   if (now - record.handedOver.at > RECEIPT_GRACE_MS) {
@@ -228,31 +223,36 @@ async function receive({ shiftDate, employeeId, body = {}, actor, now = new Date
 
 async function getSettings(now = new Date()) {
   const settings = await loadSettings();
-  if (!settings) return { configured: false, employees: [] };
-  const shifts = new Map(scheduleOn(settings, getTodayKSADate(now)).map((shift) => [shift.employeeId, shift]));
-  return { configured: true, employees: employeesView(settings).map((employee) => {
-    const shift = shifts.get(employee.id);
-    return { ...employee, shift: shift ? { start: shift.start, end: shift.end, receiverId: shift.receiverId } : null };
-  }) };
+  if (!settings) return { configured: false, employees: [], shifts: [] };
+  return { configured: true, employees: employeesView(settings),
+    shifts: scheduleOn(settings, getTodayKSADate(now)) };
+}
+
+/** Client-made ids: they end up inside record ids, so ":" must never get in. */
+function rowIds(rows) {
+  const ids = rows.map((row) => row?.id);
+  if (ids.some((id) => typeof id !== "string" || !/^[A-Za-z0-9-]{1,40}$/.test(id))
+    || new Set(ids).size !== ids.length) invalid("البيانات غير صالحة. حدّث الصفحة وجرّب تاني.");
 }
 
 async function saveSettings(body, actor, now = new Date()) {
-  const rows = body?.employees;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 20) invalid("ضيف موظف واحد على الأقل.");
+  const { employees: people, shifts: hours } = body ?? {};
+  // Two people at least, because nobody can receive a shift from themselves.
+  if (!Array.isArray(people) || people.length < 2 || people.length > 30) invalid("ضيف موظفين اتنين على الأقل.");
+  if (!Array.isArray(hours) || !hours.length || hours.length > 6) invalid("ضيف شيفت واحد على الأقل (6 بالكتير).");
+  rowIds(people);
+  rowIds(hours);
   const existing = await loadSettings();
   const known = new Map((existing?.employees ?? []).map((employee) => [employee.id, employee]));
-  const ids = new Set();
   const names = new Set();
   const employees = [];
-  for (const row of rows) {
-    if (typeof row?.id !== "string" || !/^[A-Za-z0-9-]{1,40}$/.test(row.id) || ids.has(row.id)) invalid("بيانات الموظفين غير صالحة.");
-    const name = text(row.name, 60, "الاسم").replace(/\s+/gu, " ");
+  for (const row of people) {
+    const name = text(row.name, 60, "بيانات الاسم").replace(/\s+/gu, " ");
     if (name.length < 2) invalid("اكتب اسم كل موظف.");
     if (names.has(name)) invalid(`الاسم «${name}» متكرر.`);
-    ids.add(row.id);
     names.add(name);
     const before = known.get(row.id);
-    const employee = { id: row.id, name, isActive: true, pinHash: before?.pinHash ?? null,
+    const employee = { id: row.id, name, pinHash: before?.pinHash ?? null,
       pinFailures: before?.pinFailures ?? 0, pinLockedUntil: before?.pinLockedUntil ?? null };
     if (row.pin !== undefined) { // omitted = keep the current PIN, null = remove it
       const pin = row.pin === null ? null : latinDigits(row.pin);
@@ -261,20 +261,16 @@ async function saveSettings(body, actor, now = new Date()) {
     }
     employees.push(employee);
   }
-  const shifts = rows.filter((row) => row.shift).map(({ id, shift }) => {
-    const { name } = employees.find((employee) => employee.id === id);
-    if (!TIME.test(shift.start) || !TIME.test(shift.end) || shift.start === shift.end) invalid(`مواعيد شيفت ${name} غير صالحة.`);
-    if (!ids.has(shift.receiverId) || shift.receiverId === id) invalid(`اختار ${name} بيسلّم لمين.`);
-    return { employeeId: id, receiverId: shift.receiverId, start: shift.start, end: shift.end };
+  const shifts = hours.map(({ id, start, end }) => {
+    if (!TIME.test(start) || !TIME.test(end) || start === end) invalid("راجع مواعيد الشيفتات.");
+    return { id, start, end };
   });
-  if (!shifts.length) invalid("لازم يكون فيه شيفت واحد على الأقل.");
-  const removed = [...known.values()].filter((employee) => !ids.has(employee.id))
-    .map((employee) => ({ ...employee, isActive: false, pinHash: null }));
+  if (new Set(shifts.map(({ start, end }) => `${start}-${end}`)).size !== shifts.length) invalid("فيه شيفتين بنفس المواعيد.");
   const today = getTodayKSADate(now);
   const schedules = [...(existing?.schedules ?? []).filter((version) => version.effectiveFrom !== today),
     { effectiveFrom: today, shifts, savedBy: actor.id, savedAt: now }];
   await ShiftHandoverSettings.updateOne({ _id: "default" },
-    { $set: { employees: [...employees, ...removed], schedules }, $setOnInsert: { startedAt: now } },
+    { $set: { employees, schedules }, $setOnInsert: { startedAt: now } },
     { upsert: true, runValidators: true });
   return getSettings(now);
 }

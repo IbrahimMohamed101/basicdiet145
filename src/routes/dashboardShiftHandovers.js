@@ -26,7 +26,7 @@ router.get("/current", handle((req) => service.currentShifts(viewer(req))));
 router.get("/history", handle((req) => service.shiftHistory(req.query.month, viewer(req))));
 router.get("/settings", admin, handle(() => service.getSettings()));
 router.put("/settings", admin, handle((req) => service.saveSettings(req.body, { id: req.dashboardUserId })));
-router.post("/:shiftDate/:employeeId/hand-over", handle((req) => service.handOver(signing(req)), 201));
-router.post("/:shiftDate/:employeeId/receive", handle((req) => service.receive(signing(req))));
+router.post("/:shiftDate/:shiftId/hand-over", handle((req) => service.handOver(signing(req)), 201));
+router.post("/:shiftDate/:shiftId/receive", handle((req) => service.receive(signing(req))));
 
 module.exports = router;
