@@ -21,7 +21,10 @@ const {
   isLinkedDocGloballyAvailable,
   loadCatalogItemsByIdForDocs,
 } = require("../catalog/catalogAvailabilityService");
-const { isMenuItemEnabledForSubscription } = require("./subscriptionMenuEligibilityPolicyService");
+const {
+  isMenuItemEnabledForSubscription,
+  isSubscriptionPremiumMealProtein,
+} = require("./subscriptionMenuEligibilityPolicyService");
 
 const BASE_MEAL_PRODUCT_KEY = "basic_meal";
 const PROTEIN_GROUP_KEY = "proteins";
@@ -52,12 +55,20 @@ async function loadBaseMealProteins() {
     _id: { $in: relations.map((relation) => relation.optionId) },
   }).lean();
   const catalogItemsById = await loadCatalogItemsByIdForDocs(options);
+  const upgrades = await PremiumUpgradeConfig.find({
+    sourceType: "menu_option",
+    sourceId: { $in: options.map((option) => option._id) },
+    status: { $ne: "archived" },
+  }).select("sourceId isEnabled isVisible").lean();
+  const sellsPremium = (upgrade) => upgrade.isEnabled !== false && upgrade.isVisible !== false;
   const readyIds = new Set(relations.filter(relationReady).map((relation) => String(relation.optionId)));
 
   return {
     product,
     group,
     attachedIds: new Set(options.map((option) => String(option._id))),
+    premiumIds: new Set(upgrades.filter(sellsPremium).map((upgrade) => String(upgrade.sourceId))),
+    switchedOffIds: new Set(upgrades.filter((upgrade) => !sellsPremium(upgrade)).map((upgrade) => String(upgrade.sourceId))),
     selectable: options.filter((option) => (
       readyIds.has(String(option._id))
       && option.publishedAt
@@ -68,22 +79,36 @@ async function loadBaseMealProteins() {
 }
 
 /**
- * Same catalog item first, then the same Arabic name. Anything but exactly one
- * match is not guessed.
+ * The catalog can hold two proteins under one name: the seeded one and the one
+ * staff created later. The one already sold as premium wins, so the same dish is
+ * never listed twice. Otherwise skip those no customer can see: built-in premium
+ * keys without an active upgrade, and proteins whose upgrade was switched off.
  */
+function chooseNamesake(options, baseMeal) {
+  if (options.length < 2) return options[0] || null;
+  const premium = options.filter((option) => baseMeal.premiumIds.has(String(option._id)));
+  const visible = premium.length ? premium : options.filter((option) => (
+    !isSubscriptionPremiumMealProtein(option)
+    && !baseMeal.switchedOffIds.has(String(option._id))
+  ));
+  return visible.length === 1 ? visible[0] : null;
+}
+
+/** Same catalog item first, then the same Arabic name. Never a guess. */
 function matchProteinForProduct(product, baseMeal) {
   if (!product || !baseMeal) return null;
   const catalogItemId = product.catalogItemId ? String(product.catalogItemId) : "";
   const byCatalogItem = catalogItemId
     ? baseMeal.selectable.filter((option) => String(option.catalogItemId || "") === catalogItemId)
     : [];
-  if (byCatalogItem.length === 1) return byCatalogItem[0];
+  if (byCatalogItem.length) return chooseNamesake(byCatalogItem, baseMeal);
 
   const name = normalizedName(product.name && product.name.ar);
   if (!name) return null;
-  const candidates = byCatalogItem.length ? byCatalogItem : baseMeal.selectable;
-  const byName = candidates.filter((option) => normalizedName(option.name && option.name.ar) === name);
-  return byName.length === 1 ? byName[0] : null;
+  return chooseNamesake(
+    baseMeal.selectable.filter((option) => normalizedName(option.name && option.name.ar) === name),
+    baseMeal
+  );
 }
 
 function premiumKeyOf(option) {
@@ -152,33 +177,61 @@ async function repairUnreachablePremiumMealConfigs() {
       continue;
     }
     const fields = proteinSourceFields(option, baseMeal);
-    const [conflict, held] = await Promise.all([
-      PremiumUpgradeConfig.exists({
+    const [namesakes, held] = await Promise.all([
+      PremiumUpgradeConfig.find({
         _id: { $ne: config._id },
         $or: [{ premiumKey: fields.premiumKey }, { sourceType: "menu_option", sourceId: option._id }],
-      }),
+      }).lean(),
       Subscription.exists({ "premiumBalance.premiumKey": config.premiumKey }),
     ]);
-    if (conflict || held) {
+    const archived = namesakes.length === 1 && namesakes[0].status === "archived" ? namesakes[0] : null;
+    if ((namesakes.length && !archived) || held) {
       summary.skipped.push({
         premiumKey: config.premiumKey,
-        reason: conflict ? "PROTEIN_ALREADY_LINKED" : "CREDITS_HELD_BY_CUSTOMERS",
+        reason: held ? "CREDITS_HELD_BY_CUSTOMERS" : "PROTEIN_ALREADY_LINKED",
       });
       continue;
     }
-    await PremiumUpgradeConfig.updateOne(
-      { _id: config._id, sourceType: "menu_product" },
-      {
-        $set: {
-          ...fields,
-          "metadata.convertedFromProduct": {
-            sourceId: String(config.sourceId),
-            premiumKey: config.premiumKey,
+    const converted = {
+      ...fields,
+      "metadata.convertedFromProduct": {
+        sourceId: String(config.sourceId),
+        premiumKey: config.premiumKey,
+      },
+    };
+    if (archived) {
+      // Keys and sources stay unique across archived rows. Revive the old row
+      // with the current settings and retire this one, so no history is lost.
+      await PremiumUpgradeConfig.updateOne(
+        { _id: archived._id, status: "archived" },
+        {
+          $set: {
+            ...converted,
+            upgradeDeltaHalala: config.upgradeDeltaHalala,
+            currency: config.currency,
+            isEnabled: config.isEnabled,
+            isVisible: config.isVisible,
+            sortOrder: config.sortOrder,
+            displayGroupKey: config.displayGroupKey,
+            status: "active",
+            archiveReason: null,
           },
-        },
-        $inc: { revision: 1 },
-      }
-    );
+          $inc: { revision: 1 },
+        }
+      );
+      await PremiumUpgradeConfig.updateOne(
+        { _id: config._id },
+        {
+          $set: { status: "archived", isEnabled: false, archiveReason: `Replaced by ${fields.premiumKey}` },
+          $inc: { revision: 1 },
+        }
+      );
+    } else {
+      await PremiumUpgradeConfig.updateOne(
+        { _id: config._id, sourceType: "menu_product" },
+        { $set: converted, $inc: { revision: 1 } }
+      );
+    }
     summary.converted.push({ from: config.premiumKey, to: fields.premiumKey });
   }
   return summary;

@@ -69,6 +69,11 @@ async function createFixture() {
     selectionType: "standard_meal",
     ...open,
   });
+  // The seeded shrimp still exists under the same name. It is hidden from
+  // customers because its own upgrade was switched off.
+  const seeded = await MenuOption.findOneAndUpdate({ key: "shrimp" }, { $set: { "name.ar": NAME } });
+  assert(seeded, "the seeded shrimp exists");
+  await PremiumUpgradeConfig.updateOne({ premiumKey: "shrimp" }, { $set: { isEnabled: false } });
   await ProductGroupOption.create({
     productId: basicMeal._id,
     groupId: proteins._id,
@@ -235,6 +240,17 @@ async function run() {
     invalidateMenuDeliveryOptimizationCache();
     await assertSoldAsPremium(f, 2200, "repaired");
     assert.deepEqual((await repairUnreachablePremiumMealConfigs()).converted, [], "repair runs once");
+
+    // The protein was premium before and got archived: its row comes back.
+    await PremiumUpgradeConfig.updateOne({ _id: stored._id }, { $set: { status: "archived", isEnabled: false } });
+    const again = await PremiumUpgradeConfig.create({ ...legacy, upgradeDeltaHalala: 2300 });
+    const total = await PremiumUpgradeConfig.countDocuments();
+    summary = await repairUnreachablePremiumMealConfigs();
+    assert.deepEqual(summary.converted, [{ from: f.product.key, to: "shrimp_protein" }]);
+    assert.equal(await PremiumUpgradeConfig.countDocuments(), total, "no row is deleted");
+    assert.equal((await PremiumUpgradeConfig.findById(again._id)).status, "archived");
+    invalidateMenuDeliveryOptimizationCache();
+    await assertSoldAsPremium(f, 2300, "revived");
     assert.deepEqual(
       await PremiumUpgradeConfig.findOne({ premiumKey: "premium_large_salad" }).lean(),
       salad,

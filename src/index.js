@@ -136,7 +136,9 @@ connectDb()
 
       try {
         const premiumRepair = await repairUnreachablePremiumMealConfigs();
-        logger.info("[startup] premium meal source repair", premiumRepair);
+        // Production logs warnings only, and a skipped item stays hidden from customers.
+        const level = premiumRepair.skipped.length ? "warn" : "info";
+        logger[level]("[startup] premium meal source repair", premiumRepair);
       } catch (repairError) {
         // The menu still works without it; never block the API for this.
         logger.error("[startup] premium meal source repair failed", { error: repairError.message });
