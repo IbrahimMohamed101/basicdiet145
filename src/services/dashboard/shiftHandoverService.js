@@ -16,6 +16,7 @@ const HANDOVER_GRACE_MS = 12 * HOUR; // after this the shift counts as never han
 const RECEIPT_GRACE_MS = 24 * HOUR; // no signing for last week's shift today
 const PIN_MAX_FAILURES = 5;
 const PIN_LOCK_MS = 5 * MINUTE;
+const MAX_CASH_HALALA = 10_000_000; // 100,000 SAR: beyond this it is a typo
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 class ShiftHandoverError extends Error {
@@ -58,7 +59,7 @@ function shiftDayAt(settings, now) {
 
 const signatureView = (signature, isAdmin) => signature && {
   employeeId: signature.employeeId, name: signature.name, at: signature.at,
-  pinVerified: signature.pinVerified,
+  pinVerified: signature.pinVerified, cashHalala: signature.cashHalala ?? null,
   ...(isAdmin ? { account: signature.accountEmail } : {}),
 };
 
@@ -167,6 +168,14 @@ function parseItems(items) {
   });
 }
 
+/** The refresh hint is for a page opened before the cash field existed. */
+function parseCash(value) {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_CASH_HALALA) {
+    invalid("اكتب الكاش اللي في الدرج. لو الخانة مش ظاهرة عندك، حدّث الصفحة.");
+  }
+  return value;
+}
+
 async function handOver({ shiftDate, shiftId, body = {}, actor, now = new Date() }) {
   if (!isValidKSADateString(shiftDate)) invalid("تاريخ الشيفت غير صالح.");
   const settings = await loadSettings();
@@ -179,8 +188,9 @@ async function handOver({ shiftDate, shiftId, body = {}, actor, now = new Date()
   if (state === "upcoming") fail(409, "SHIFT_NOT_STARTED", "الشيفت ده لسه مبدأش.");
   if (state === "missed") fail(409, "SHIFT_HANDOVER_CLOSED", "عدّى وقت تسليم الشيفت ده، واتسجّل إنه متسلّمش.");
   const items = parseItems(body.items);
+  const cashHalala = parseCash(body.cashHalala);
   const notes = text(body.notes, 1000, "الملاحظات");
-  const handedOver = await sign(settings, body, actor, now);
+  const handedOver = { ...await sign(settings, body, actor, now), cashHalala };
   try {
     const record = await ShiftHandover.create({
       _id: recordId(shiftDate, shiftId), shiftDate, status: "handed_over", items, notes, handedOver,
@@ -214,9 +224,11 @@ async function receive({ shiftDate, shiftId, body = {}, actor, now = new Date() 
     return [{ key, note }];
   });
   const notes = text(body.notes, 1000, "الملاحظات");
+  // What the receiver counted themselves. A different amount is recorded, not refused.
+  const cashHalala = Number.isInteger(record.handedOver.cashHalala) ? parseCash(body.cashHalala) : null;
   const signature = await sign(settings, body, actor, now);
   const updated = await ShiftHandover.updateOne({ _id: record._id, status: "handed_over" },
-    { $set: { status: "received", received: { ...signature, findings, notes } } });
+    { $set: { status: "received", received: { ...signature, cashHalala, findings, notes } } });
   if (!updated.modifiedCount) fail(409, "SHIFT_ALREADY_RECEIVED", "الشيفت ده اتستلم خلاص.");
   return { id: record._id };
 }

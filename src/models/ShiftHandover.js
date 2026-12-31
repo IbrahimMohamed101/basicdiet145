@@ -11,6 +11,9 @@ const signature = {
   accountEmail: { type: String, default: null },
 };
 
+// Cash each side counted in the drawer. Null on shifts signed before it was asked for.
+const cashHalala = { type: Number, default: null, min: 0, validate: (value) => value === null || Number.isInteger(value) };
+
 // One signed handover per shift. `_id` is "<shiftDate>:<shiftId>":
 // production never builds indexes at startup, so the built-in _id index is what
 // makes a second handover of the same shift impossible and history range-scannable.
@@ -31,9 +34,9 @@ const schema = new mongoose.Schema({
     note: { type: String, default: "", maxlength: 300 },
   }],
   notes: { type: String, default: "", maxlength: 1000 },
-  handedOver: { type: new mongoose.Schema(signature, { _id: false }), required: true },
+  handedOver: { type: new mongoose.Schema({ ...signature, cashHalala }, { _id: false }), required: true },
   received: {
-    type: new mongoose.Schema({ ...signature,
+    type: new mongoose.Schema({ ...signature, cashHalala,
       // What the receiver found that the sender did not write down.
       findings: [{ _id: false, key: { type: String, required: true },
         note: { type: String, required: true, maxlength: 300 } }],
