@@ -10,6 +10,7 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
 const request = require("supertest");
 
 const { createApp } = require("../src/app");
+const CatalogItem = require("../src/models/CatalogItem");
 const MealBuilderConfig = require("../src/models/MealBuilderConfig");
 const MenuAuditLog = require("../src/models/MenuAuditLog");
 const MenuCategory = require("../src/models/MenuCategory");
@@ -231,6 +232,51 @@ async function testRenamedOption(f) {
   await MealBuilderConfig.updateOne(published, { $unset: { [field]: 1 } });
 }
 
+async function testDraftFlag() {
+  const flag = async () => expectStatus(await api.get(`${BASE}/live-items`).set(headers), 200, "draft flag").hasUnpublishedChanges;
+  const rename = async (ar) => expectStatus(
+    await api.patch(`${BASE}/sections/chicken`).set(headers).send({ titleOverride: { ar, en: "Chicken" } }),
+    200,
+    "rename card"
+  );
+  await publish("clean state");
+  assert.equal(await flag(), false);
+  await rename("دجاج مشكل");
+  assert.equal(await flag(), true, "a title-only draft edit is still an unpublished change");
+  await publish("publish title");
+  assert.equal(await flag(), false);
+
+  const reversed = [...(await draftSections()).find((section) => section.key === "chicken").selectedOptionIds].reverse().map(String);
+  expectStatus(await api.put(`${BASE}/sections/chicken/items`).set(headers).send({ optionIds: reversed }), 200, "reorder card");
+  assert.equal(await flag(), true, "a new item order is an unpublished change");
+  await publish("publish order");
+  assert.equal(await flag(), false);
+}
+
+async function testAddOptionWithClosedCatalogItem(f) {
+  const catalogItem = await CatalogItem.create({ key: "live_closed_carb", nameI18n: { ar: "كينوا", en: "Quinoa" }, itemKind: "carb", isAvailable: false });
+  const option = await MenuOption.create({
+    groupId: f.carbs._id,
+    key: "quinoa",
+    name: { ar: "كينوا", en: "Quinoa" },
+    displayCategoryKey: "standard_carbs",
+    selectionType: "standard_meal",
+    catalogItemId: catalogItem._id,
+    publishedAt: new Date(),
+  });
+  const versions = await MealBuilderConfig.countDocuments({});
+  const add = () => api.post(`${BASE}/live-items`).set(headers).send({ sectionKey: "carbs", optionId: String(option._id) });
+  const refused = await add();
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, "MEAL_PLANNER_CATALOG_ITEM_CLOSED");
+  assert.equal(await MealBuilderConfig.countDocuments({}), versions, "a refused add publishes nothing");
+  assert.equal(await ProductGroupOption.countDocuments({ optionId: option._id }), 0, "a refused add links nothing");
+
+  await CatalogItem.updateOne({ _id: catalogItem._id }, { $set: { isAvailable: true } });
+  expectStatus(await add(), 201, "add once the catalog item is open");
+  await assertCustomerSees(option, true, "added option is live");
+}
+
 async function testDirectProducts(f) {
   await setOpen("product", f.burger, false);
   await setOpen("product", f.wrap, false);
@@ -321,6 +367,8 @@ async function run() {
     await testClosedItemDoesNotBlockTheRest(fixture);
     await testRenamedOption(fixture);
     await testDirectProducts(fixture);
+    await testDraftFlag();
+    await testAddOptionWithClosedCatalogItem(fixture);
     await testAddItems(fixture);
     await testGuards(fixture);
     console.log("mealPlannerLiveItems: PASS");

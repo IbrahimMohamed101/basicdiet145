@@ -88,16 +88,24 @@ function serializeItem({ type, doc, section, relation = null, catalogItemsById }
   };
 }
 
-function selectionSignature(sections = []) {
-  return JSON.stringify(
-    (sections || [])
-      .map((section) => [
-        token(section.key),
-        section.visible !== false,
-        (section.selectedOptionIds || []).map(String),
-        (section.selectedProductIds || []).map(String),
-      ])
-      .sort((left, right) => left[0].localeCompare(right[0]))
+/** Equal only when publishing would change nothing, item order included. */
+function cardsRevision(sections = []) {
+  const itemOrder = sections
+    .map((section) => [
+      token(section.key),
+      (section.selectedOptionIds || []).map(String),
+      (section.selectedProductIds || []).map(String),
+    ])
+    .sort((left, right) => left[0].localeCompare(right[0]));
+  return JSON.stringify([mealBuilderConfigService.computeRevisionHash({ sections }), itemOrder]);
+}
+
+function assertCatalogItemOpen(option, catalogItemsById) {
+  if (!reasonsFor(option, null, catalogItemsById).includes("CATALOG_ITEM_UNAVAILABLE")) return;
+  throw liveItemError(
+    "The linked catalog item is closed; open it from the catalog first",
+    "MEAL_PLANNER_CATALOG_ITEM_CLOSED",
+    409
   );
 }
 
@@ -179,7 +187,7 @@ async function getLiveItems() {
     published: true,
     publishedAt: published.publishedAt || null,
     hasUnpublishedChanges: Boolean(draft)
-      && selectionSignature(draft.sections) !== selectionSignature(published.sections),
+      && cardsRevision(draft.sections) !== cardsRevision(published.sections),
     cards,
   };
 }
@@ -242,13 +250,7 @@ async function setLiveItemOpen({ type, itemId, isOpen, actor = {} }) {
   }
 
   const catalogItemsById = await loadCatalogItemsByIdForDocs([row.toObject()]);
-  if (isOpen && reasonsFor(row.toObject(), null, catalogItemsById).includes("CATALOG_ITEM_UNAVAILABLE")) {
-    throw liveItemError(
-      "The linked catalog item is closed; open it from the catalog first",
-      "MEAL_PLANNER_CATALOG_ITEM_CLOSED",
-      409
-    );
-  }
+  if (isOpen) assertCatalogItemOpen(row.toObject(), catalogItemsById);
 
   const entityType = type === "option" ? "menu_option" : "menu_product";
   const before = row.toObject();
@@ -318,6 +320,8 @@ async function addLiveItem({ sectionKey, optionId, name, nutrition, actor = {} }
     if (!isCarbs && resolveProteinFamilyClassification(option).familyKey !== cardFamilyKey(card)) {
       throw liveItemError("Protein belongs to another card", "MEAL_BUILDER_OPTION_FAMILY_MISMATCH", 422, { optionId });
     }
+    // Refuse before anything is linked or published.
+    assertCatalogItemOpen(option, await loadCatalogItemsByIdForDocs([option]));
   } else {
     const ar = String(name?.ar || "").trim();
     const en = String(name?.en || "").trim() || ar;
