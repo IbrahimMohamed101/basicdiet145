@@ -11,6 +11,10 @@ const {
 } = require("../catalog/catalogAvailabilityService");
 const cardFacade = require("./dashboardMealPlannerCardFacadeService");
 const authoringContract = require("./dashboardMealBuilderAuthoringContractService");
+const {
+  existingCardItemIds,
+  isOnlyClosed,
+} = require("./mealPlannerClosedItemPolicy");
 
 const PICKER_VERSION = "dashboard_meal_builder_picker.v2";
 const CARD_ACTION_VERSION = "dashboard_meal_builder_card_action.v2";
@@ -399,13 +403,15 @@ async function assertDirectProductsAssignable({
     );
   }
   const catalogItemsById = await loadCatalogItemsByIdForDocs(products);
+  const existingIds = existingCardItemIds(sections, excludedSectionKey);
   const unavailable = products
     .map((product) => ({
       id: String(product._id),
       key: product.key || "",
       status: productStatus(product, catalogItemsById),
     }))
-    .filter((entry) => !entry.status.eligible);
+    .filter((entry) => !entry.status.eligible)
+    .filter((entry) => !(existingIds.has(entry.id) && isOnlyClosed(entry.status.reasonCodes)));
   if (unavailable.length) {
     throw mealBuilderError(
       "Some products are not ready for subscription Meal Planner",

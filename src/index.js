@@ -50,6 +50,7 @@ const { normalizeCommercialSubscriptionPricing } = require("./migrations/normali
 const { ensureKs30Promo } = require("./migrations/ensureKs30Promo");
 const { ensureKsa96Promo } = require("./migrations/ensureKsa96Promo");
 const { seedAppAd } = require("./migrations/seedAppAd");
+const { repairUnreachablePremiumMealConfigs } = require("./services/subscription/premiumMealProteinLinkService");
 const mongoose = require("mongoose");
 const { startJobs } = require("./jobs");
 const { isMaintenanceMode } = require("./middleware/maintenanceMode");
@@ -131,6 +132,14 @@ connectDb()
           stack: migrationError.stack,
         });
         throw migrationError;
+      }
+
+      try {
+        const premiumRepair = await repairUnreachablePremiumMealConfigs();
+        logger.info("[startup] premium meal source repair", premiumRepair);
+      } catch (repairError) {
+        // The menu still works without it; never block the API for this.
+        logger.error("[startup] premium meal source repair failed", { error: repairError.message });
       }
 
       logger.info("[startup] Starting background jobs");

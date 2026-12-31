@@ -218,6 +218,24 @@ async function testSingleFlightCache() {
   cache.clear();
   await cache.getOrLoad("menu:ar", loader);
   assert.strictEqual(loads, 3, "explicit invalidation must force a rebuild");
+
+  // The menu is read, then an item is closed while that read is still running.
+  const raceCache = createTtlSingleFlightCache({ ttlMs: 60000 });
+  let finishStaleRead;
+  const staleRead = raceCache.getOrLoad("menu:ar", () => new Promise((resolve) => {
+    finishStaleRead = () => resolve({ items: ["bbq", "grilled"] });
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  raceCache.clear();
+  const freshRead = await raceCache.getOrLoad("menu:ar", async () => ({ items: ["grilled"] }));
+  assert.deepStrictEqual(freshRead.items, ["grilled"]);
+  finishStaleRead();
+  await staleRead;
+  assert.deepStrictEqual(
+    (await raceCache.getOrLoad("menu:ar", async () => ({ items: ["unexpected reload"] }))).items,
+    ["grilled"],
+    "a read that started before the change must not overwrite the fresh menu"
+  );
 }
 
 async function testMutationInvalidationPolicy() {

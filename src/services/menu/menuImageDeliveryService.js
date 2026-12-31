@@ -293,10 +293,14 @@ function createTtlSingleFlightCache({
 
     stats.misses += 1;
     stats.loads += 1;
-    const promise = Promise.resolve()
+    const entry = { value: undefined, expiresAt: 0, promise: null };
+    entry.promise = Promise.resolve()
       .then(loader)
       .then((value) => {
         const stored = clonePlain(value);
+        // A clear() during this load means the menu changed after it was read:
+        // answer the callers already waiting, but never cache the stale value.
+        if (entries.get(normalizedKey) !== entry) return stored;
         entries.delete(normalizedKey);
         entries.set(normalizedKey, {
           value: stored,
@@ -307,12 +311,12 @@ function createTtlSingleFlightCache({
         return stored;
       })
       .catch((error) => {
-        entries.delete(normalizedKey);
+        if (entries.get(normalizedKey) === entry) entries.delete(normalizedKey);
         throw error;
       });
 
-    entries.set(normalizedKey, { value: undefined, expiresAt: 0, promise });
-    return clonePlain(await promise);
+    entries.set(normalizedKey, entry);
+    return clonePlain(await entry.promise);
   }
 
   function clear() {

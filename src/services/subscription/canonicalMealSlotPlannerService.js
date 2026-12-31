@@ -940,7 +940,15 @@ async function validateCanonicalMealSlots({
       }
     }
 
-    if (selectionType === MEAL_SELECTION_TYPES.PREMIUM_MEAL && proteinSelection && !isSubscriptionPremiumMealProtein(proteinSelection.option)) {
+    // Premium is whatever the dashboard configured, not only the built-in keys.
+    const isPremiumProtein = Boolean(proteinSelection) && (
+      isSubscriptionPremiumMealProtein(proteinSelection.option)
+      || (
+        selectionType === MEAL_SELECTION_TYPES.PREMIUM_MEAL
+        && premiumConfigState.isAllowed(proteinSelection.option.premiumKey || proteinSelection.option.key)
+      )
+    );
+    if (selectionType === MEAL_SELECTION_TYPES.PREMIUM_MEAL && proteinSelection && !isPremiumProtein) {
       slotErrors.push(buildSlotError({
         slotIndex,
         field: `mealSlots[${slotArrayIndex}].selectedOptions`,
@@ -1064,7 +1072,7 @@ async function validateCanonicalMealSlots({
       proteinFamilyKey: proteinSelection ? normalizeProteinFamilyKey(proteinSelection.option.proteinFamilyKey || proteinSelection.option.displayCategoryKey) : null,
       proteinDisplayCategoryKey: proteinSelection
         ? normalizeProteinDisplayCategoryKey(proteinSelection.option.displayCategoryKey, {
-          isPremium: isSubscriptionPremiumMealProtein(proteinSelection.option),
+          isPremium: isPremiumProtein,
           proteinFamilyKey: proteinSelection.option.proteinFamilyKey,
         })
         : null,

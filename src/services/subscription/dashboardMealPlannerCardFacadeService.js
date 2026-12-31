@@ -19,6 +19,11 @@ const {
   loadCatalogItemsByIdForDocs,
 } = require("../catalog/catalogAvailabilityService");
 const compatibilityService = require("./dashboardMealPlannerCompatibilityService");
+const {
+  existingCardItemIds,
+  isOnlyClosed,
+  isRelationPaused,
+} = require("./mealPlannerClosedItemPolicy");
 
 const PICKER_VERSION = "dashboard_meal_builder_picker.v2";
 const CARD_ACTION_VERSION = "dashboard_meal_builder_card_action.v2";
@@ -504,6 +509,7 @@ async function assertOptionFamilyAssignable({
   const optionGroupState = groupStatus(context.group);
   const groupRelationState = relationStatus(context.groupRelation);
   const problems = [];
+  const existingIds = existingCardItemIds(sections, excludedSectionKey);
 
   if (!productState.customerReady) {
     problems.push({ type: "product", id: context.productId, reasonCodes: productState.reasonCodes });
@@ -524,8 +530,9 @@ async function assertOptionFamilyAssignable({
     const relation = relationsByOptionId.get(id);
     const state = entityStatus(option, catalogItemsById, "OPTION");
     const linkState = relationStatus(relation);
-    const reasonCodes = [...state.reasonCodes];
-    if (!linkState.effective) reasonCodes.push("OPTION_RELATION_UNAVAILABLE");
+    const existing = existingIds.has(id);
+    const reasonCodes = existing && isOnlyClosed(state.reasonCodes) ? [] : [...state.reasonCodes];
+    if (!linkState.effective && !(existing && isRelationPaused(relation))) reasonCodes.push("OPTION_RELATION_UNAVAILABLE");
     if (String(option.groupId || "") !== context.groupId) {
       reasonCodes.push("OPTION_GROUP_MISMATCH");
     }
