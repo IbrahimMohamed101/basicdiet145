@@ -50,6 +50,7 @@ const {
   isSubscriptionPremiumMealProtein,
   isSubscriptionPremiumMealProteinKey,
 } = require("./subscriptionMenuEligibilityPolicyService");
+const { asOpen, closedReasons } = require("./mealPlannerClosedItemPolicy");
 
 const CONTRACT_VERSION = "subscription_meal_builder.v1";
 const SECTION_TYPES = new Set(["option_group", "product_category", "product_list"]);
@@ -1906,7 +1907,20 @@ async function publishDraft({ actor = {}, notes = "" } = {}) {
     throw new MealBuilderError("Meal Builder draft is not publishable", "MEAL_BUILDER_VALIDATION_FAILED", 422, validation);
   }
   const automaticPremiumSection = await buildAutomaticPremiumSection({ lang: "en" });
+  const published = await publishSections({ base: draft, sections: draft.sections || [], notes: notes || draft.notes, actor });
+  return {
+    config: serializeConfig(published),
+    validation,
+    premiumSection: {
+      automatic: true,
+      source: "premium_upgrade_configs",
+      items: automaticPremiumSection.dashboardItems || [],
+    },
+    contract: await buildPublishedContract({ config: published, lang: "en" }),
+  };
+}
 
+async function publishSections({ base, sections, notes, actor = {} }) {
   const now = new Date();
   const latestPublished = await MealBuilderConfig.findOne({ status: { $in: ["published", "archived"] } })
     .sort({ versionNumber: -1, publishedAt: -1, createdAt: -1 })
@@ -1917,31 +1931,66 @@ async function publishDraft({ actor = {}, notes = "" } = {}) {
     isCurrent: true,
     contractVersion: CONTRACT_VERSION,
     versionNumber: nextVersionNumber,
-    basedOnPublishedVersionId: draft.basedOnPublishedVersionId || null,
-    sections: normalizeSections(draft.sections || []),
-    notes: String(notes || draft.notes || ""),
-    source: draft.source || "dashboard",
-    createdBySystem: draft.createdBySystem === true,
-    bootstrapKey: draft.bootstrapKey || "",
+    basedOnPublishedVersionId: base.basedOnPublishedVersionId || null,
+    sections: normalizeSections(sections),
+    notes: String(notes || ""),
+    source: base.source || "dashboard",
+    createdBySystem: base.createdBySystem === true,
+    bootstrapKey: base.bootstrapKey || "",
     publishedAt: now,
     publishedBy: actor.userId || null,
-    createdBy: draft.createdBy || actor.userId || null,
+    createdBy: base.createdBy || actor.userId || null,
     updatedBy: actor.userId || null,
   };
   publishedPayload.revisionHash = computeRevisionHash(publishedPayload);
 
-  await MealBuilderConfig.updateMany({ status: "published", isCurrent: true }, { $set: { isCurrent: false, status: "archived" } });
+  // Create first, then archive: readers take the newest current version, so
+  // customers never hit a moment without a published menu.
   const published = await MealBuilderConfig.create(publishedPayload);
-  return {
-    config: serializeConfig(published.toObject()),
-    validation,
-    premiumSection: {
-      automatic: true,
-      source: "premium_upgrade_configs",
-      items: automaticPremiumSection.dashboardItems || [],
-    },
-    contract: await buildPublishedContract({ config: published.toObject(), lang: "en" }),
-  };
+  await MealBuilderConfig.updateMany(
+    { _id: { $ne: published._id }, status: "published", isCurrent: true },
+    { $set: { isCurrent: false, status: "archived" } }
+  );
+  return published.toObject();
+}
+
+/**
+ * Adds one option to a card that is already live, and to the same card in the
+ * working draft. Only this option goes live: other draft edits stay unpublished.
+ */
+async function addOptionToPublishedCard({ sectionKey, optionId, actor = {} }) {
+  const keyOf = (value) => String(value || "").trim().toLowerCase();
+  const key = keyOf(sectionKey);
+  const withOption = (sections = []) => sections.map((section) => {
+    const ids = (section.selectedOptionIds || []).map(String);
+    if (keyOf(section.key) !== key || ids.includes(String(optionId))) return section;
+    return { ...section, selectedOptionIds: [...ids, String(optionId)] };
+  });
+
+  const published = await getCurrentPublishedConfig();
+  if (!published || !(published.sections || []).some((section) => keyOf(section.key) === key)) {
+    throw new MealBuilderError("Meal Planner card is not published", "MEAL_BUILDER_CARD_NOT_FOUND", 404, { sectionKey: key });
+  }
+  const sections = withOption(published.sections);
+  const validation = await validatePublishableConfig({ ...published, sections });
+  if (!validation.ready) {
+    throw new MealBuilderError("Meal Builder is not publishable", "MEAL_BUILDER_VALIDATION_FAILED", 422, validation);
+  }
+  const next = await publishSections({
+    base: { ...published, basedOnPublishedVersionId: published._id },
+    sections,
+    notes: published.notes,
+    actor,
+  });
+
+  const draft = await getCurrentDraftConfig();
+  if (draft) {
+    await MealBuilderConfig.updateOne(
+      { _id: draft._id },
+      { $set: { sections: normalizeSections(withOption(draft.sections)), updatedBy: actor.userId || null } }
+    );
+  }
+  return next;
 }
 
 function readyDocForSeed(doc, catalogItemsById) {
@@ -2565,6 +2614,56 @@ function addCheck(collection, level, code, message, details = {}) {
   collection.push({ level, code, message, ...details });
 }
 
+function itemClosure(doc, catalogItemsById, relation = null) {
+  if (!doc) return [];
+  const catalogItemAvailable = isLinkedDocGloballyAvailable(
+    { ...asOpen(doc), catalogItemId: doc.catalogItemId },
+    catalogItemsById
+  );
+  return closedReasons(doc, { relation, catalogItemAvailable });
+}
+
+async function loadPublishedItemIds() {
+  const published = await MealBuilderConfig.findOne({ status: "published", isCurrent: true })
+    .sort({ publishedAt: -1, updatedAt: -1 })
+    .select("sections.selectedOptionIds sections.selectedProductIds")
+    .lean();
+  return new Set((published?.sections || []).flatMap((section) => [
+    ...(section.selectedOptionIds || []),
+    ...(section.selectedProductIds || []),
+  ]).map(String));
+}
+
+/**
+ * Closing an item hides it from customers; it must not stop the employee from
+ * publishing the rest of the menu. A closed item is tolerated when it is
+ * already live or when its card still offers something open. A new card made
+ * only of closed items stays an error.
+ */
+function tolerateClosedItems(rows, closureOf, docOf, liveItemIds) {
+  const closures = new Map(rows.map((row) => [row, closureOf(row)]));
+  const hasOpenItem = rows.some((row) => docOf(row) && !closures.get(row).length);
+  const tolerated = new Map();
+  for (const row of rows) {
+    const reasons = closures.get(row);
+    if (reasons.length && (hasOpenItem || liveItemIds.has(String(docOf(row)._id)))) {
+      tolerated.set(row, reasons);
+    }
+  }
+  return tolerated;
+}
+
+function addClosedItemWarning(warnings, itemType, doc, reasonCodes, section) {
+  addCheck(warnings, "warning", "MEAL_BUILDER_ITEM_CLOSED", "Item is closed and hidden from customers until it is opened again", {
+    itemType,
+    itemId: String(doc._id),
+    itemKey: doc.key || "",
+    itemName: doc.name || {},
+    sectionKey: section.key,
+    reasonCodes,
+  });
+}
+
 async function validateConfigObject(configOrPayload = {}) {
   const sections = normalizeSections(configOrPayload.sections || []);
   const errors = [];
@@ -2573,6 +2672,7 @@ async function validateConfigObject(configOrPayload = {}) {
   const docs = await resolveDocsForSections(sections);
   const groupRelationByProductGroup = new Map(docs.groupRelations.map((row) => [`${String(row.productId)}:${String(row.groupId)}`, row]));
   const optionRelationByProductGroupOption = new Map(docs.optionRelations.map((row) => [`${String(row.productId)}:${String(row.groupId)}:${String(row.optionId)}`, row]));
+  const liveItemIds = await loadPublishedItemIds();
 
   for (const section of sections) {
     if (section.visible === false) continue;
@@ -2620,9 +2720,19 @@ async function validateConfigObject(configOrPayload = {}) {
           groupId: String(section.sourceGroupId),
         });
       }
+      const openable = tolerateClosedItems(
+        optionRows,
+        (row) => itemClosure(row.option, docs.catalogItemsById, row.relation),
+        (row) => row.option,
+        liveItemIds
+      );
       for (const row of optionRows) {
+        const closed = openable.get(row);
+        if (closed) addClosedItemWarning(warnings, "option", row.option, closed, section);
+        const option = closed ? asOpen(row.option) : row.option;
+        const relation = closed && row.relation ? asOpen(row.relation) : row.relation;
         if (visualFamilySection) {
-          validateVisualFamilyOptionForBuilder(row.option, docs.catalogItemsById, errors, {
+          validateVisualFamilyOptionForBuilder(option, docs.catalogItemsById, errors, {
             productId: section.productContextId,
             groupId: section.sourceGroupId,
             sectionKey: section.key,
@@ -2630,7 +2740,7 @@ async function validateConfigObject(configOrPayload = {}) {
             selectionType: section.selectionType,
           });
         } else {
-          validateOptionRelationForBuilder(row, docs.catalogItemsById, errors, {
+          validateOptionRelationForBuilder({ relation, option }, docs.catalogItemsById, errors, {
             productId: section.productContextId,
             groupId: section.sourceGroupId,
             selectionType: section.selectionType,
@@ -2721,8 +2831,16 @@ async function validateConfigObject(configOrPayload = {}) {
       if (!products.length) {
         addCheck(errors, "error", "MEAL_BUILDER_PRODUCT_NOT_FOUND", "Product section has no products", { sectionType: section.sectionType });
       }
+      const openable = tolerateClosedItems(
+        products,
+        (product) => itemClosure(product, docs.catalogItemsById),
+        (product) => product,
+        liveItemIds
+      );
       for (const product of products) {
-        validateProductForBuilder(product, docs.catalogItemsById, errors, { sectionType: section.sectionType });
+        const closed = openable.get(product);
+        if (closed) addClosedItemWarning(warnings, "product", product, closed, section);
+        validateProductForBuilder(closed ? asOpen(product) : product, docs.catalogItemsById, errors, { sectionType: section.sectionType });
         if (section.selectionType === MEAL_SELECTION_TYPES.PREMIUM_LARGE_SALAD) {
           validatePremiumLargeSaladProductRelations(product, docs, optionRelationByProductGroupOption, errors);
         }
@@ -3014,6 +3132,13 @@ function relationReady(doc) {
   return doc && doc.isActive !== false && doc.isVisible !== false && doc.isAvailable !== false;
 }
 
+// Protein cards list options that may not be linked to the product yet, so a
+// missing link is tolerated there. A link that was switched off is not: the
+// employee closed that protein for this product.
+function relationAllowsOption(relation, visualFamilySection) {
+  return visualFamilySection && !relation ? true : relationReady(relation);
+}
+
 function buildSectionBase(section, titleSource, lang) {
   const titleOverride = section.titleOverride || {};
   const titleI18n = {
@@ -3068,7 +3193,7 @@ function buildOptionGroupSection(section, docs, lang, includeUnavailable, member
     .map((optionId) => docs.optionsById.get(String(optionId)))
     .filter(Boolean)
     .filter((option) => !selected.size || selected.has(String(option._id)))
-    .filter((option) => includeUnavailable || (customerReady(option, docs.catalogItemsById) && (visualFamilySection || relationReady(relationByOption.get(String(option._id))))))
+    .filter((option) => includeUnavailable || (customerReady(option, docs.catalogItemsById) && relationAllowsOption(relationByOption.get(String(option._id)), visualFamilySection)))
     .sort((a, b) => {
       if (selected.size) {
         return Number(selectedOrder.get(String(a._id))) - Number(selectedOrder.get(String(b._id)));
@@ -3626,6 +3751,7 @@ async function validatePayload(payload = {}) {
 
 module.exports = {
   CONTRACT_VERSION,
+  addOptionToPublishedCard,
   MealBuilderError,
   buildDefaultSeedSections,
   buildDefaultVisualTemplateSections,
@@ -3645,6 +3771,7 @@ module.exports = {
   normalizeSections,
   openWorkingDraft,
   publishDraft,
+  sectionOptionName,
   resetDraftToPublished,
   serializeConfig,
   updateDraft,

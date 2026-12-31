@@ -8,6 +8,10 @@ const {
 const baseService = require("./subscription/mealBuilderConfigService");
 const mealBuilderService = require("./subscription/dashboardMealPlannerCompatibilityService");
 const {
+  existingCardItemIds,
+  isOnlyClosed,
+} = require("./subscription/mealPlannerClosedItemPolicy");
+const {
   isLinkedDocGloballyAvailable,
   loadCatalogItemsByIdForDocs,
 } = require("./catalog/catalogAvailabilityService");
@@ -289,13 +293,15 @@ async function assertProductsAssignable({
   }
 
   const catalogItemsById = await loadCatalogItemsByIdForDocs(products);
+  const existingIds = existingCardItemIds(sections, excludedSectionKey);
   const unavailableProducts = products
     .map((product) => ({
       id: String(product._id),
       key: product.key || "",
       status: productStatus(product, catalogItemsById),
     }))
-    .filter((entry) => !entry.status.eligible);
+    .filter((entry) => !entry.status.eligible)
+    .filter((entry) => !(existingIds.has(entry.id) && isOnlyClosed(entry.status.reasonCodes)));
   if (unavailableProducts.length) {
     throw mealBuilderError(
       "Some products are not ready for subscription Meal Planner",

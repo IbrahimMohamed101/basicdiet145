@@ -20,6 +20,11 @@ const baseService = require("./subscription/mealBuilderConfigService");
 const mealBuilderService = require("./subscription/dashboardMealPlannerCompatibilityService");
 const completeCatalogService = require("./subscription/dashboardMealBuilderCatalogService");
 const { pickLang } = require("../utils/i18n");
+const {
+  existingCardItemIds,
+  isOnlyClosed,
+  isRelationPaused,
+} = require("./subscription/mealPlannerClosedItemPolicy");
 
 const CARD_CONTRACT_VERSION = "dashboard_meal_planner_cards.v2";
 const CARD_ACTION_VERSION = "dashboard_meal_builder_card_action.v2";
@@ -366,7 +371,12 @@ async function validateOptionContext({
     );
   }
   const relationByOption = new Map(optionRelations.map((relation) => [String(relation.optionId), relation]));
-  const invalidRelations = selectedIds.filter((optionId) => !relationState(relationByOption.get(optionId)).effective);
+  const existingIds = existingCardItemIds(sections, excludedSectionKey);
+  const invalidRelations = selectedIds.filter((optionId) => {
+    const relation = relationByOption.get(optionId);
+    return !relationState(relation).effective
+      && !(existingIds.has(optionId) && isRelationPaused(relation));
+  });
   if (invalidRelations.length) {
     throw error(
       "Every option must have an active Product + Group + Option relation",
@@ -380,7 +390,11 @@ async function validateOptionContext({
     { kind: "product", id: productId, status: entityState(product, catalogItemsById, "PRODUCT") },
     { kind: "group", id: groupId, status: entityState(group, catalogItemsById, "OPTION_GROUP") },
     ...options.map((option) => ({ kind: "option", id: String(option._id), status: entityState(option, catalogItemsById, "OPTION") })),
-  ].filter((entry) => !entry.status.eligible);
+  ]
+    .filter((entry) => !entry.status.eligible)
+    .filter((entry) => !(
+      entry.kind === "option" && existingIds.has(entry.id) && isOnlyClosed(entry.status.reasonCodes)
+    ));
   if (unavailable.length) {
     throw error(
       "The option card contains records that are not ready for subscriptions",
