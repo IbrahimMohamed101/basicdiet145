@@ -25,6 +25,7 @@ const {
   validateCanonicalMealSlots,
 } = require("../src/services/subscription/canonicalMealSlotPlannerService");
 const {
+  matchProteinForProduct,
   repairUnreachablePremiumMealConfigs,
 } = require("../src/services/subscription/premiumMealProteinLinkService");
 const { invalidateMenuDeliveryOptimizationCache } = require("../src/services/installMenuDeliveryOptimization");
@@ -162,7 +163,36 @@ async function addShrimp(f, body = {}) {
   });
 }
 
+function testMatching() {
+  const option = (id, extra = {}) => ({ _id: id, key: id, name: { ar: NAME }, ...extra });
+  const match = (product, selectable, { premium = [], off = [] } = {}) => {
+    const found = matchProteinForProduct({ name: { ar: NAME }, ...product }, {
+      selectable, premiumIds: new Set(premium), switchedOffIds: new Set(off),
+    });
+    return found && found._id;
+  };
+  const other = { name: { ar: "صنف آخر" } };
+  const linked = { catalogItemId: "c1" };
+
+  assert.equal(match({}, [option("shrimp"), option("mine")]), "mine", "hidden built-in key loses");
+  assert.equal(match({}, [option("shrimp"), option("mine")], { premium: ["shrimp"] }), "shrimp", "already premium wins");
+  assert.equal(match({}, [option("a"), option("b")]), null, "two visible namesakes are not guessed");
+  assert.equal(match({}, [option("a"), option("b")], { off: ["a"] }), "b", "switched off loses");
+  assert.equal(match(linked, [option("shrimp", linked), option("mine")]), "mine", "linked but hidden loses to a visible namesake");
+  assert.equal(match(linked, [option("shrimp", linked)]), "shrimp", "the only match is kept");
+  assert.equal(
+    match(linked, [option("a", { ...linked, ...other }), option("b", linked)], { premium: ["a"] }),
+    "b", "the name settles duplicate catalog links"
+  );
+  assert.equal(
+    match(linked, [option("a", { ...linked, ...other }), option("b", { ...linked, ...other })], { premium: ["a"] }),
+    null, "premium alone never picks a differently named protein"
+  );
+  assert.equal(match(linked, [option("a", { ...linked, ...other })]), "a", "a single catalog link is enough");
+}
+
 async function run() {
+  testMatching();
   const mongo = await MongoMemoryServer.create();
   process.env.MONGO_URI = mongo.getUri("premium_product_source");
   process.env.MONGODB_URI = process.env.MONGO_URI;

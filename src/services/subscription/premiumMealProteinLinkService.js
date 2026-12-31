@@ -79,36 +79,36 @@ async function loadBaseMealProteins() {
 }
 
 /**
- * The catalog can hold two proteins under one name: the seeded one and the one
- * staff created later. The one already sold as premium wins, so the same dish is
- * never listed twice. Otherwise skip those no customer can see: built-in premium
- * keys without an active upgrade, and proteins whose upgrade was switched off.
+ * Finds the protein a one-time product stands for, or null rather than a guess.
+ *
+ * The meal can hold two proteins for one dish: the seeded one and the one staff
+ * created later. Customers cannot see a built-in premium key without an active
+ * upgrade, nor a protein whose upgrade was switched off, so a visible protein is
+ * preferred over the hidden one even when the product is linked to the latter.
  */
-function chooseNamesake(options, baseMeal) {
-  if (options.length < 2) return options[0] || null;
-  const premium = options.filter((option) => baseMeal.premiumIds.has(String(option._id)));
-  const visible = premium.length ? premium : options.filter((option) => (
-    !isSubscriptionPremiumMealProtein(option)
-    && !baseMeal.switchedOffIds.has(String(option._id))
-  ));
-  return visible.length === 1 ? visible[0] : null;
-}
-
-/** Same catalog item first, then the same Arabic name. Never a guess. */
 function matchProteinForProduct(product, baseMeal) {
   if (!product || !baseMeal) return null;
   const catalogItemId = product.catalogItemId ? String(product.catalogItemId) : "";
-  const byCatalogItem = catalogItemId
-    ? baseMeal.selectable.filter((option) => String(option.catalogItemId || "") === catalogItemId)
-    : [];
-  if (byCatalogItem.length) return chooseNamesake(byCatalogItem, baseMeal);
-
   const name = normalizedName(product.name && product.name.ar);
-  if (!name) return null;
-  return chooseNamesake(
-    baseMeal.selectable.filter((option) => normalizedName(option.name && option.name.ar) === name),
-    baseMeal
+  const isLinked = (option) => Boolean(catalogItemId) && String(option.catalogItemId || "") === catalogItemId;
+  const isNamesake = (option) => Boolean(name) && normalizedName(option.name && option.name.ar) === name;
+  const isPremium = (option) => baseMeal.premiumIds.has(String(option._id));
+  const isVisible = (option) => isPremium(option) || (
+    !isSubscriptionPremiumMealProtein(option)
+    && !baseMeal.switchedOffIds.has(String(option._id))
   );
+  const only = (options) => (options.length === 1 ? options[0] : null);
+
+  const linked = baseMeal.selectable.filter(isLinked);
+  const namesakes = baseMeal.selectable.filter(isNamesake);
+  // Among namesakes the one already sold as premium wins, so that the same dish
+  // is never listed twice. A different name never gets that preference.
+  const pickNamesake = (options) => only(options.filter(isPremium)) || only(options.filter(isVisible));
+
+  return pickNamesake(linked.filter(isNamesake))
+    || only(linked.filter(isVisible))
+    || pickNamesake(namesakes)
+    || only([...new Set([...linked, ...namesakes])]);
 }
 
 function premiumKeyOf(option) {
