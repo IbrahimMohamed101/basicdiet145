@@ -1,0 +1,30 @@
+name: Shift handover
+on:
+  pull_request:
+    paths:
+      - 'src/constants/shiftHandoverChecklist.js'
+      - 'src/models/ShiftHandover*.js'
+      - 'src/routes/dashboardShiftHandovers.js'
+      - 'src/services/dashboard/shiftHandoverService.js'
+      - 'tests/shiftHandover.integration.test.js'
+      - '.github/workflows/shift-handover.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+      DASHBOARD_JWT_SECRET: isolated-shift-ci-secret
+      JWT_SECRET: isolated-shift-ci-secret
+      MONGO_URI_TEST: mongodb://127.0.0.1:27017/basicdiet_shift_ci_test?replicaSet=rs0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: bash scripts/ci/start-mongo-replset.sh shift-ci-mongo
+      - run: node -r ./tests/helpers/installMongoTestSafetyGuard.js --test tests/shiftHandover.integration.test.js

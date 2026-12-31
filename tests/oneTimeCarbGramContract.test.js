@@ -47,7 +47,7 @@ async function seedBuilder() {
         isAvailable: true,
       },
       {
-        key: "white_rice",
+        key: "basmati_white_rice",
         nameI18n: { ar: "رز أبيض", en: "White Rice" },
         itemKind: "carb",
         isActive: true,
@@ -111,7 +111,7 @@ async function seedBuilder() {
     {
       groupId: group._id,
       catalogItemId: includedCarbCatalogItem._id,
-      key: "white_rice",
+      key: "basmati_white_rice",
       name: { ar: "رز أبيض", en: "White Rice" },
       displayCategoryKey: "standard_carbs",
       extraPriceHalala: 0,
