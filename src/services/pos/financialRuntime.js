@@ -47,10 +47,19 @@ async function requireFinancialStagingWrites(options = {}) {
   throw new PosFinancialError("POS_DISABLED", "نقطة البيع على Production غير مفعلة أو قاعدة البيانات ليست PRIMARY rs0.", 403);
 }
 const DEFAULT_REFUND_ROLES = ["cashier", "restaurant", "admin", "superadmin"];
-function hasPosCapability(role, capability, env = process.env) {
-  if (capability !== "pos.refund") return false;
-  const roles = env.POS_REFUND_ROLES === undefined ? DEFAULT_REFUND_ROLES
-    : String(env.POS_REFUND_ROLES).split(",").map(s => s.trim()).filter(Boolean);
+// D-101: a sale of an earlier business day is already counted in a closing, so
+// returning it is a manager's decision. Branch operators keep same-day returns.
+const DEFAULT_ANY_DAY_REFUND_ROLES = ["admin", "superadmin"];
+function roleListed(role, configured, defaults) {
+  const roles = configured === undefined ? defaults
+    : String(configured).split(",").map(s => s.trim()).filter(Boolean);
   return roles.some(allowed => dashboardRoleHasPermission(role, [allowed]));
+}
+function hasPosCapability(role, capability, env = process.env) {
+  if (capability === "pos.refund") return roleListed(role, env.POS_REFUND_ROLES, DEFAULT_REFUND_ROLES);
+  if (capability === "pos.refund.any_day") {
+    return roleListed(role, env.POS_REFUND_ANY_DAY_ROLES, DEFAULT_ANY_DAY_REFUND_ROLES);
+  }
+  return false;
 }
 module.exports = { getPosRuntimeStatus, requireFinancialStagingWrites, hasPosCapability };

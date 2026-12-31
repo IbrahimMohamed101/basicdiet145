@@ -326,6 +326,13 @@ async function recordStagingRefund(req, body, key, options = {}) {
         if (!invoice) {
           throw new PosFinancialError("POS_INVOICE_NOT_FOUND", "الفاتورة غير موجودة.", 404);
         }
+        const now = new Date();
+        const businessDate = await getBusinessDateAt(now);
+        if (!hasPosCapability(actor.role, "pos.refund.any_day")
+          && (invoice.businessDate ?? await getBusinessDateAt(invoice.issuedAt)) !== businessDate) {
+          throw new PosFinancialError("POS_REFUND_MANAGER_ONLY",
+            "الفاتورة دي من يوم سابق. استرجاعها للمدير بس.", 403);
+        }
         assertCanReturn(invoice, intent.lines, actor);
         const resultLines = [];
         for (const entry of intent.lines) {
@@ -360,8 +367,6 @@ async function recordStagingRefund(req, body, key, options = {}) {
           malformed("مجاميع المرتجع غير متسقة.");
         }
         const seq = await nextNumber(session, "refund");
-        const now = new Date();
-        const businessDate = await getBusinessDateAt(now);
         const docs = await PosRefund.create([{
           ...seq, idempotencyKey: key, payloadHash: hash,
           invoiceId: invoice._id, invoiceNumber: invoice.number,
