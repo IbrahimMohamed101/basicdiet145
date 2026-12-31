@@ -39,9 +39,9 @@ test("shift handover", async (t) => {
     await service.saveSettings(roster(pins), { id: String(admin._id) }, ksa(`${DAY}T08:00`));
   };
   const handOver = (now, body = {}, shiftId = "morning") => service.handOver({ shiftDate: DAY, shiftId, actor,
-    now: ksa(now), body: { employeeId: "ahmed", items: allOk(), ...body } });
+    now: ksa(now), body: { employeeId: "ahmed", items: allOk(), cashHalala: 45000, ...body } });
   const receive = (now, body = {}, shiftId = "morning") => service.receive({ shiftDate: DAY, shiftId, actor,
-    now: ksa(now), body: { employeeId: "omar", ...body } });
+    now: ksa(now), body: { employeeId: "omar", cashHalala: 45000, ...body } });
 
   await t.test("nothing is shown before the schedule is set up", async () => {
     const current = await service.currentShifts();
@@ -102,6 +102,29 @@ test("shift handover", async (t) => {
     const { shifts } = await service.currentShifts({ now: ksa(`${DAY}T21:31`) });
     assert.deepEqual(shifts.filter((shift) => shift.handedOver).map((shift) => [shift.shiftId, shift.handedOver.name]),
       [["morning", "علي"], ["mid", "أحمد"]]);
+  });
+
+  await t.test("both sides sign for the cash in the drawer, and a difference stays on record", async () => {
+    await reset();
+    for (const cashHalala of [undefined, null, -1, 10.5, "450", 10_000_001]) {
+      await assert.rejects(handOver(`${DAY}T17:30`, { cashHalala }), code("SHIFT_INVALID"), String(cashHalala));
+    }
+    await handOver(`${DAY}T17:30`, { cashHalala: 45050 });
+    await assert.rejects(receive(`${DAY}T17:40`, { cashHalala: undefined }), code("SHIFT_INVALID"));
+    await receive(`${DAY}T17:40`, { cashHalala: 43000 });
+    await handOver(`${DAY}T21:30`, { cashHalala: 0 }, "mid");
+    const cash = async (shiftId) => {
+      const { shifts } = await service.currentShifts({ now: ksa(`${DAY}T21:31`) });
+      const shift = shifts.find((row) => row.shiftId === shiftId);
+      return [shift.handedOver.cashHalala, shift.received?.cashHalala];
+    };
+    assert.deepEqual(await cash("morning"), [45050, 43000]);
+    assert.deepEqual(await cash("mid"), [0, undefined], "an empty drawer is a real answer");
+
+    // A shift handed over before cash was asked for can still be received.
+    await ShiftHandover.collection.updateOne({ _id: `${DAY}:mid` }, { $unset: { "handedOver.cashHalala": 1 } });
+    await receive(`${DAY}T21:40`, { cashHalala: undefined }, "mid");
+    assert.deepEqual(await cash("mid"), [null, null]);
   });
 
   await t.test("late is measured, and closed days cannot be filled in afterwards", async () => {
