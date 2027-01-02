@@ -1,23 +1,21 @@
 "use strict";
-// Shift handover. A shift is only its hours: whoever works it picks their own name.
-// The employee leaving signs the checklist, the next one signs
-// for receiving it. Once received the record is final; there is no edit path.
+// Shift handover. Handovers follow no timetable: shift lengths change with days off,
+// so anyone hands over whenever they leave. They sign the checklist, the next one
+// signs for receiving it. Once received the record is final; there is no edit path.
 const bcrypt = require("bcryptjs");
 const ShiftHandover = require("../../models/ShiftHandover");
 const ShiftHandoverSettings = require("../../models/ShiftHandoverSettings");
 const DashboardUser = require("../../models/DashboardUser");
 const { SHIFT_CHECKLIST, NOTES_FIELD } = require("../../constants/shiftHandoverChecklist");
-const { getTodayKSADate, addDaysToKSADateString, isValidKSADateString } = require("../../utils/date");
+const { getTodayKSADate, addDaysToKSADateString } = require("../../utils/date");
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
-const HANDOVER_WINDOW_MS = HOUR; // the last hour of the shift
-const HANDOVER_GRACE_MS = 12 * HOUR; // after this the shift counts as never handed over
-const RECEIPT_GRACE_MS = 24 * HOUR; // no signing for last week's shift today
+const DAY_STARTS_MS = 5 * HOUR; // a handover before 5 AM belongs to the evening before
+const RECEIPT_GRACE_MS = 24 * HOUR; // no signing for last week's handover today
 const PIN_MAX_FAILURES = 5;
 const PIN_LOCK_MS = 5 * MINUTE;
-const MAX_CASH_HALALA = 10_000_000; // 100,000 SAR: beyond this it is a typo
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CLIENT_ID = /^[A-Za-z0-9-]{1,40}$/;
 
 class ShiftHandoverError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -26,35 +24,11 @@ const fail = (status, code, message) => { throw new ShiftHandoverError(status, c
 const invalid = (message) => fail(400, "SHIFT_INVALID", message);
 
 const recordId = (shiftDate, shiftId) => `${shiftDate}:${shiftId}`;
-const at = (date, time) => new Date(`${date}T${time}:00+03:00`); // KSA has no DST
+const workDay = (now) => getTodayKSADate(new Date(now.getTime() - DAY_STARTS_MS));
 
-function shiftWindow(shiftDate, { start, end }) {
-  const startsAt = at(shiftDate, start);
-  const endsAt = at(end <= start ? addDaysToKSADateString(shiftDate, 1) : shiftDate, end);
-  return { startsAt, endsAt, opensAt: new Date(Math.max(startsAt, endsAt - HANDOVER_WINDOW_MS)) };
-}
-
-function shiftState(window, record, now) {
-  if (record) {
-    if (record.status === "received") return "received";
-    return now - record.handedOver.at <= RECEIPT_GRACE_MS ? "awaiting" : "unreceived";
-  }
-  if (now < window.startsAt) return "upcoming";
-  if (now < window.opensAt) return "working";
-  if (now <= window.endsAt) return "due";
-  return now - window.endsAt <= HANDOVER_GRACE_MS ? "overdue" : "missed";
-}
-
-function scheduleOn(settings, date) {
-  return settings.schedules.filter((version) => version.effectiveFrom <= date)
-    .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0]?.shifts ?? [];
-}
-
-/** After midnight the night shift still belongs to the day it started on. */
-function shiftDayAt(settings, now) {
-  const today = getTodayKSADate(now);
-  const starts = scheduleOn(settings, today).map((shift) => shift.start).sort();
-  return starts.length && now < at(today, starts[0]) ? addDaysToKSADateString(today, -1) : today;
+function handoverState(record, now) {
+  if (record.status === "received") return "received";
+  return now - record.handedOver.at <= RECEIPT_GRACE_MS ? "awaiting" : "unreceived";
 }
 
 const signatureView = (signature, isAdmin) => signature && {
@@ -63,62 +37,40 @@ const signatureView = (signature, isAdmin) => signature && {
   ...(isAdmin ? { account: signature.accountEmail } : {}),
 };
 
-function shiftView(shiftDate, shift, record, now, isAdmin) {
-  const window = shiftWindow(shiftDate, shift);
+function handoverView(record, now, isAdmin) {
+  const { _id: id, shiftDate, items, notes, handedOver, received } = record;
   return {
-    id: recordId(shiftDate, shift.id), shiftDate, shiftId: shift.id, ...window,
-    state: shiftState(window, record, now),
-    items: record?.items ?? [], notes: record?.notes ?? "",
-    handedOver: record ? { ...signatureView(record.handedOver, isAdmin),
-      lateMinutes: Math.max(0, Math.floor((record.handedOver.at - window.endsAt) / MINUTE)) } : null,
-    received: record?.received ? { ...signatureView(record.received, isAdmin),
-      findings: record.received.findings, notes: record.received.notes } : null,
+    id, shiftDate, shiftId: id.slice(shiftDate.length + 1), state: handoverState(record, now), items, notes,
+    handedOver: signatureView(handedOver, isAdmin),
+    received: received ? { ...signatureView(received, isAdmin),
+      findings: received.findings, notes: received.notes } : null,
   };
 }
 
-/** Every scheduled or signed shift in the inclusive date range, oldest first. */
-async function shiftsBetween(settings, from, to, now, isAdmin) {
+/** Every handover in the inclusive date range, newest first. */
+async function handoversBetween(from, to, now, isAdmin) {
   const records = await ShiftHandover.find({ _id: { $gte: `${from}:`, $lt: `${to};` } }).lean();
-  const byId = new Map(records.map((record) => [record._id, record]));
-  const views = [];
-  for (let date = from; date <= to; date = addDaysToKSADateString(date, 1)) {
-    for (const shift of scheduleOn(settings, date)) {
-      if (byId.has(recordId(date, shift.id))) continue; // the signed copy wins over the live schedule
-      // Shifts that ended before the feature was switched on are not misses.
-      if (shiftWindow(date, shift).endsAt <= settings.startedAt) continue;
-      views.push(shiftView(date, shift, null, now, isAdmin));
-    }
-  }
-  for (const record of records) views.push(shiftView(record.shiftDate, record.shift, record, now, isAdmin));
-  return views.sort((a, b) => a.endsAt - b.endsAt);
+  return records.sort((a, b) => b.handedOver.at - a.handedOver.at)
+    .map((record) => handoverView(record, now, isAdmin));
 }
 
 const loadSettings = () => ShiftHandoverSettings.findById("default").lean();
 const employeesView = (settings) => settings.employees.map(({ id, name, pinHash }) => ({ id, name, hasPin: Boolean(pinHash) }));
 
-async function currentShifts({ isAdmin = false, now = new Date() } = {}) {
-  const settings = await loadSettings();
-  const base = { now, checklist: SHIFT_CHECKLIST, notesField: NOTES_FIELD };
-  if (!settings) return { ...base, configured: false, shiftDate: null, employees: [], shifts: [] };
-  const shiftDate = shiftDayAt(settings, now);
-  const previous = addDaysToKSADateString(shiftDate, -1);
-  const shifts = (await shiftsBetween(settings, previous, shiftDate, now, isAdmin))
-    .filter((shift) => shift.shiftDate === shiftDate || ["working", "due", "overdue", "awaiting"].includes(shift.state));
-  return { ...base, configured: true, shiftDate, employees: employeesView(settings), shifts };
+// `shifts: []` below is for dashboard pages still open from before timetables were dropped.
+async function currentHandovers({ isAdmin = false, now = new Date() } = {}) {
+  const shiftDate = workDay(now);
+  const [settings, recent] = await Promise.all([loadSettings(),
+    // Two days back covers every handover still inside its 24 hours.
+    handoversBetween(addDaysToKSADateString(shiftDate, -2), shiftDate, now, isAdmin)]);
+  return { now, checklist: SHIFT_CHECKLIST, notesField: NOTES_FIELD, configured: Boolean(settings), shiftDate,
+    employees: settings ? employeesView(settings) : [], shifts: [],
+    handovers: recent.filter((row) => row.shiftDate === shiftDate || row.state === "awaiting") };
 }
 
-async function shiftHistory(month, { isAdmin = false, now = new Date() } = {}) {
+async function handoverHistory(month, { isAdmin = false, now = new Date() } = {}) {
   if (typeof month !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) invalid("الشهر غير صالح.");
-  const settings = await loadSettings();
-  const from = `${month}-01`;
-  const lastDay = addDaysToKSADateString(
-    addDaysToKSADateString(from, 31).slice(0, 7) + "-01", -1);
-  const today = getTodayKSADate(now);
-  const to = lastDay < today ? lastDay : today;
-  if (!settings || from > to) return { month, shifts: [] };
-  const shifts = (await shiftsBetween(settings, from, to, now, isAdmin))
-    .filter((shift) => !["upcoming", "working"].includes(shift.state));
-  return { month, shifts: shifts.reverse() };
+  return { month, shifts: [], handovers: await handoversBetween(`${month}-01`, `${month}-31`, now, isAdmin) };
 }
 
 function text(value, limit, label) {
@@ -168,45 +120,35 @@ function parseItems(items) {
   });
 }
 
-/** The refresh hint is for a page opened before the cash field existed. */
+/** Any amount the person writes. It is their word, never checked against sales. */
 function parseCash(value) {
-  if (!Number.isInteger(value) || value < 0 || value > MAX_CASH_HALALA) {
-    invalid("اكتب الكاش اللي في الدرج. لو الخانة مش ظاهرة عندك، حدّث الصفحة.");
-  }
+  if (!Number.isSafeInteger(value) || value < 0) invalid("اكتب الكاش اللي في الدرج. لو مفيش، اكتب 0.");
   return value;
 }
 
-async function handOver({ shiftDate, shiftId, body = {}, actor, now = new Date() }) {
-  if (!isValidKSADateString(shiftDate)) invalid("تاريخ الشيفت غير صالح.");
+async function handOver({ body = {}, actor, now = new Date() }) {
   const settings = await loadSettings();
-  const shift = settings && scheduleOn(settings, shiftDate).find((row) => row.id === shiftId);
-  if (!shift) fail(404, "SHIFT_NOT_FOUND", "الشيفت ده مش موجود في الجدول.");
-  if (await ShiftHandover.exists({ _id: recordId(shiftDate, shiftId) })) {
-    fail(409, "SHIFT_ALREADY_HANDED_OVER", "الشيفت ده اتسلّم خلاص.");
-  }
-  const state = shiftState(shiftWindow(shiftDate, shift), null, now);
-  if (state === "upcoming") fail(409, "SHIFT_NOT_STARTED", "الشيفت ده لسه مبدأش.");
-  if (state === "missed") fail(409, "SHIFT_HANDOVER_CLOSED", "عدّى وقت تسليم الشيفت ده، واتسجّل إنه متسلّمش.");
+  if (!settings) fail(409, "SHIFT_NOT_CONFIGURED", "المدير لسه مسجّلش أسماء الموظفين.");
+  if (typeof body.id !== "string" || !CLIENT_ID.test(body.id)) invalid("حدّث الصفحة وجرّب تاني.");
   const items = parseItems(body.items);
   const cashHalala = parseCash(body.cashHalala);
   const notes = text(body.notes, 1000, "الملاحظات");
   const handedOver = { ...await sign(settings, body, actor, now), cashHalala };
+  const shiftDate = workDay(now);
+  const _id = recordId(shiftDate, body.id);
   try {
-    const record = await ShiftHandover.create({
-      _id: recordId(shiftDate, shiftId), shiftDate, status: "handed_over", items, notes, handedOver,
-      shift: { id: shift.id, start: shift.start, end: shift.end },
-    });
-    return { id: record._id };
+    await ShiftHandover.create({ _id, shiftDate, status: "handed_over", items, notes, handedOver });
   } catch (error) {
-    if (error?.code === 11000) fail(409, "SHIFT_ALREADY_HANDED_OVER", "الشيفت ده اتسلّم خلاص.");
-    throw error;
+    // The page makes one id per handover, so a repeat is the same tap sent twice.
+    if (error?.code !== 11000) throw error;
   }
+  return { id: _id };
 }
 
 async function receive({ shiftDate, shiftId, body = {}, actor, now = new Date() }) {
   const [settings, record] = await Promise.all([loadSettings(),
     ShiftHandover.findById(recordId(shiftDate, shiftId)).lean()]);
-  if (!settings || !record) fail(404, "SHIFT_NOT_HANDED_OVER", "الشيفت ده لسه متسلّمش.");
+  if (!settings || !record) fail(404, "SHIFT_NOT_FOUND", "التسليم ده مش موجود.");
   if (record.status === "received") fail(409, "SHIFT_ALREADY_RECEIVED", "الشيفت ده اتستلم خلاص.");
   if (now - record.handedOver.at > RECEIPT_GRACE_MS) {
     fail(409, "SHIFT_RECEIPT_CLOSED", "عدّى وقت استلام الشيفت ده، واتسجّل إن محدش استلمه.");
@@ -224,7 +166,7 @@ async function receive({ shiftDate, shiftId, body = {}, actor, now = new Date() 
     return [{ key, note }];
   });
   const notes = text(body.notes, 1000, "الملاحظات");
-  // What the receiver counted themselves. A different amount is recorded, not refused.
+  // A different amount is recorded, not refused.
   const cashHalala = Number.isInteger(record.handedOver.cashHalala) ? parseCash(body.cashHalala) : null;
   const signature = await sign(settings, body, actor, now);
   const updated = await ShiftHandover.updateOne({ _id: record._id, status: "handed_over" },
@@ -233,27 +175,19 @@ async function receive({ shiftDate, shiftId, body = {}, actor, now = new Date() 
   return { id: record._id };
 }
 
-async function getSettings(now = new Date()) {
+async function getSettings() {
   const settings = await loadSettings();
-  if (!settings) return { configured: false, employees: [], shifts: [] };
-  return { configured: true, employees: employeesView(settings),
-    shifts: scheduleOn(settings, getTodayKSADate(now)) };
+  return { configured: Boolean(settings), employees: settings ? employeesView(settings) : [], shifts: [] };
 }
 
-/** Client-made ids: they end up inside record ids, so ":" must never get in. */
-function rowIds(rows) {
-  const ids = rows.map((row) => row?.id);
-  if (ids.some((id) => typeof id !== "string" || !/^[A-Za-z0-9-]{1,40}$/.test(id))
-    || new Set(ids).size !== ids.length) invalid("البيانات غير صالحة. حدّث الصفحة وجرّب تاني.");
-}
-
-async function saveSettings(body, actor, now = new Date()) {
-  const { employees: people, shifts: hours } = body ?? {};
+async function saveSettings(body) {
+  const people = body?.employees;
   // Two people at least, because nobody can receive a shift from themselves.
   if (!Array.isArray(people) || people.length < 2 || people.length > 30) invalid("ضيف موظفين اتنين على الأقل.");
-  if (!Array.isArray(hours) || !hours.length || hours.length > 6) invalid("ضيف شيفت واحد على الأقل (6 بالكتير).");
-  rowIds(people);
-  rowIds(hours);
+  const ids = people.map((row) => row?.id);
+  if (ids.some((id) => typeof id !== "string" || !CLIENT_ID.test(id)) || new Set(ids).size !== ids.length) {
+    invalid("البيانات غير صالحة. حدّث الصفحة وجرّب تاني.");
+  }
   const existing = await loadSettings();
   const known = new Map((existing?.employees ?? []).map((employee) => [employee.id, employee]));
   const names = new Set();
@@ -273,19 +207,9 @@ async function saveSettings(body, actor, now = new Date()) {
     }
     employees.push(employee);
   }
-  const shifts = hours.map(({ id, start, end }) => {
-    if (!TIME.test(start) || !TIME.test(end) || start === end) invalid("راجع مواعيد الشيفتات.");
-    return { id, start, end };
-  });
-  if (new Set(shifts.map(({ start, end }) => `${start}-${end}`)).size !== shifts.length) invalid("فيه شيفتين بنفس المواعيد.");
-  const today = getTodayKSADate(now);
-  const schedules = [...(existing?.schedules ?? []).filter((version) => version.effectiveFrom !== today),
-    { effectiveFrom: today, shifts, savedBy: actor.id, savedAt: now }];
-  await ShiftHandoverSettings.updateOne({ _id: "default" },
-    { $set: { employees, schedules }, $setOnInsert: { startedAt: now } },
-    { upsert: true, runValidators: true });
-  return getSettings(now);
+  await ShiftHandoverSettings.updateOne({ _id: "default" }, { $set: { employees } }, { upsert: true, runValidators: true });
+  return getSettings();
 }
 
-module.exports = { ShiftHandoverError, shiftWindow, shiftState, currentShifts, shiftHistory,
+module.exports = { ShiftHandoverError, currentHandovers, handoverHistory,
   handOver, receive, getSettings, saveSettings };

@@ -14,18 +14,13 @@ const signature = {
 // Cash each side counted in the drawer. Null on shifts signed before it was asked for.
 const cashHalala = { type: Number, default: null, min: 0, validate: (value) => value === null || Number.isInteger(value) };
 
-// One signed handover per shift. `_id` is "<shiftDate>:<shiftId>":
-// production never builds indexes at startup, so the built-in _id index is what
-// makes a second handover of the same shift impossible and history range-scannable.
+// One signed handover. `_id` is "<shiftDate>:<id made by the page>": production never
+// builds indexes at startup, so the built-in _id index is what makes a repeated tap
+// harmless and history range-scannable. Records from before timetables were dropped
+// also carry a `shift` with its hours; nothing reads it.
 const schema = new mongoose.Schema({
   _id: { type: String, required: true },
   shiftDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
-  // The times as they were when signed; later edits must not rewrite them.
-  shift: {
-    id: { type: String, required: true },
-    start: { type: String, required: true },
-    end: { type: String, required: true },
-  },
   status: { type: String, enum: ["handed_over", "received"], required: true },
   items: [{ _id: false,
     key: { type: String, required: true },

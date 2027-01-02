@@ -22,11 +22,11 @@ const handle = (work, status = 200) => asyncHandler(async (req, res) => {
   }
 });
 
-router.get("/current", handle((req) => service.currentShifts(viewer(req))));
-router.get("/history", handle((req) => service.shiftHistory(req.query.month, viewer(req))));
+router.get("/current", handle((req) => service.currentHandovers(viewer(req))));
+router.get("/history", handle((req) => service.handoverHistory(req.query.month, viewer(req))));
 router.get("/settings", admin, handle(() => service.getSettings()));
-router.put("/settings", admin, handle((req) => service.saveSettings(req.body, { id: req.dashboardUserId })));
-router.post("/:shiftDate/:shiftId/hand-over", handle((req) => service.handOver(signing(req)), 201));
+router.put("/settings", admin, handle((req) => service.saveSettings(req.body)));
+router.post("/hand-over", handle((req) => service.handOver(signing(req)), 201));
 router.post("/:shiftDate/:shiftId/receive", handle((req) => service.receive(signing(req))));
 
 module.exports = router;
