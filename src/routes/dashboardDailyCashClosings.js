@@ -8,6 +8,7 @@ const { isValidKSADateString } = require("../utils/date");
 const closingService = require("../services/dashboard/dailyCashClosingService");
 const { LEGACY, POS, resolveClosingVersion, calculationMode } = require("../services/pos/posClosingSetting");
 const { closingActivationState, activatePosClosing } = require("../services/pos/posClosingActivation");
+const { dayMoneyMovements } = require("../services/pos/dayMoneyMovements");
 const { runAutoDailyClosing } = require("../services/dashboard/autoDailyClosingService");
 const { getBusinessDateAt, getBusinessDayBounds, scheduleBusinessDayCutoff } = require("../services/pos/businessDaySetting");
 const asyncHandler = require("../middleware/asyncHandler");
@@ -145,6 +146,14 @@ router.get("/:date/receipt", handle(async (req, res) => {
   const date = dateParam(req);
   const closing = await DailyCashClosing.findOne({ businessDate: date }).lean();
   res.json({ status: true, data: await closingService.buildClosingReceipt(closing, date) });
+}));
+
+// D-102: every cash and terminal movement of the day in the order it happened,
+// to be ticked by hand against the slip the card terminal prints at closing.
+router.get("/:date/movements", handle(async (req, res) => {
+  const date = dateParam(req);
+  res.json({ status: true, data: { ...await dayMoneyMovements(date),
+    currentBusinessDate: await getBusinessDateAt() } });
 }));
 
 // The scheduler closes the day the moment it ends. This is the recovery path

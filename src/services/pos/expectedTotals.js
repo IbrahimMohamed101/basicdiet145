@@ -273,16 +273,18 @@ function summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoi
   };
 }
 
-async function expectedTotals(businessDate) {
+// Every document the closing counts for a day. The network review lists these
+// same documents one by one, so its total can never drift from the closing's.
+async function loadDayRecords(businessDate) {
   const { start, end } = await getBusinessDayBounds(businessDate);
   const invoices = await PosInvoice.find({ $or: [
     { businessDate },
     { businessDate: { $exists: false }, issuedAt: { $gte: start, $lt: end } },
-  ] }).select("_id channel tender totals issuedAt businessDate staff lines").lean();
+  ] }).select("_id number channel externalOrderNumber actor tender totals issuedAt businessDate staff lines").lean();
   const refunds = await PosRefund.find({ $or: [
     { businessDate },
     { businessDate: { $exists: false }, recordedAt: { $gte: start, $lt: end } },
-  ] }).select("_id invoiceId method totals recordedAt businessDate lines").lean();
+  ] }).select("_id number invoiceId invoiceNumber actor method totals recordedAt businessDate lines").lean();
   const known = new Set(invoices.map(row => String(row._id)));
   const extraIds = [...new Set(refunds.map(r => String(r.invoiceId)).filter(id => !known.has(id)))];
   const relatedInvoices = extraIds.length
@@ -293,15 +295,18 @@ async function expectedTotals(businessDate) {
     status: { $in: SUBSCRIPTION_COLLECTION_PAYMENT_STATUSES },
     source: { $in: ["dashboard_subscription_cash", "dashboard_subscription_visa", "dashboard_cashier"] },
     paidAt: { $gte: start, $lt: end },
-  }).select("_id amount source collectedBy paidAt status").lean();
+  }).select("_id userId amount source collectedBy paidAt status").lean();
   const paymentRefunds = await subscriptionRefundsInWindow(start, end);
   const onlinePayments = await Payment.find({
     provider: ONLINE_PAYMENT_PROVIDER,
     status: "paid",
     paidAt: { $gte: start, $lt: end },
   }).select("_id amount type source paidAt").lean();
-  const result = summarizeExpectedTotals({ businessDate, invoices, refunds, relatedInvoices,
-    payments, paymentRefunds, onlinePayments });
+  return { invoices, refunds, relatedInvoices, payments, paymentRefunds, onlinePayments };
+}
+
+async function expectedTotals(businessDate) {
+  const result = summarizeExpectedTotals({ businessDate, ...await loadDayRecords(businessDate) });
   if (result.pos.unresolvedRefundInvoiceCount > 0) {
     const error = new Error("POS refund references missing invoice; closing is blocked");
     error.code = "POS_REFUND_ORPHANED";
@@ -322,7 +327,7 @@ async function subscriptionRefundsInWindow(start, end) {
   const refunds = await PaymentRefund.find({
     status: "confirmed",
     refundedAt: { $gte: start, $lt: end },
-  }).select("_id paymentId amountHalala refundChannel settlement.method settlement.settledAmountHalala").lean();
+  }).select("_id paymentId amountHalala refundedAt refundChannel settlement.method settlement.settledAmountHalala").lean();
   if (!refunds.length) return [];
   const paymentIds = [...new Set(refunds.map(row => String(row.paymentId)))];
   const payments = await Payment.find({
@@ -340,4 +345,4 @@ async function publishedPosChannels() {
   return Array.isArray(channels) ? channels : [];
 }
 
-module.exports = { expectedTotals, publishedPosChannels, summarizeExpectedTotals };
+module.exports = { expectedTotals, loadDayRecords, publishedPosChannels, summarizeExpectedTotals };

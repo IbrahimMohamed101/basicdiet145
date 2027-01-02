@@ -58,6 +58,7 @@ jobs:
             tests/posD092BranchOperatorParity.test.js \
             tests/posCashierRestaurantRoleParity.test.js \
             tests/posAutoDailyClosing.test.js \
+            tests/posDayMoneyMovements.test.js \
             tests/g2MaintenanceMode.test.js; do
             node --test "$file"
           done

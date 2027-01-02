@@ -11,6 +11,7 @@ const PosRefund = require("../src/models/PosRefund");
 const { seedPosStagingCatalog, getCatalog } = require("../src/services/pos/catalogService");
 const { issueStagingInvoice, recordStagingRefund, verifiedActor } = require("../src/services/pos/financialLedgerService");
 const { expectedTotals } = require("../src/services/pos/expectedTotals");
+const { dayMoneyMovements } = require("../src/services/pos/dayMoneyMovements");
 const { listSales, listRefunds, saleTimeline, recordReprint } = require("../src/services/pos/salesHistoryService");
 
 const opts = { testOnly: true };
@@ -135,6 +136,15 @@ test("D-101: the sales log finds, summarizes, reprints and returns any invoice",
     const note = result.items.find(row => row.invoiceNumber === old.number);
     assert.deepEqual(numbers(await log({ q: note.number })), [old.number]);
     assert.deepEqual(numbers(await log({ q: "STG-R-999999" })), []);
+  });
+  await t.test("D-102: the day's movements add up to the closing's cash and network", async () => {
+    const { rows, totals } = await dayMoneyMovements(today);
+    const { expected } = await expectedTotals(today);
+    assert.deepEqual(totals, { cashHalalas: expected.cashHalalas, networkHalalas: expected.networkHalalas });
+    assert.deepEqual(rows.map(row => row.number).slice(0, 4), [cash, network, split, app].map(i => i.number));
+    assert.equal(rows.filter(row => row.kind === "refund").length, 2);
+    assert.equal(rows[0].employee, "cashier-one");
+    assert.deepEqual((await dayMoneyMovements("2026-01-04")).rows, []);
   });
   await t.test("every reprint is on the invoice's record", async () => {
     const actor = await verifiedActor(cashier);
