@@ -92,6 +92,10 @@ jobs:
         env:
           MONGO_URI_TEST: mongodb://127.0.0.1:27017/basicdiet_pos_staff_ci_test?replicaSet=rs0
         run: node -r ./tests/helpers/installMongoTestSafetyGuard.js --test tests/posStaffBenefits.integration.test.js
+      - name: D-101 sales log, reprints and old-invoice returns
+        env:
+          MONGO_URI_TEST: mongodb://127.0.0.1:27017/basicdiet_pos_history_log_ci_test?replicaSet=rs0
+        run: node -r ./tests/helpers/installMongoTestSafetyGuard.js --test tests/posSalesHistory.integration.test.js
       - name: Automatic closing at the end of the business day
         env:
           MONGO_URI_TEST: mongodb://127.0.0.1:27017/basicdiet_pos_auto_closing_ci_test?replicaSet=rs0

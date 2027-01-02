@@ -11,6 +11,7 @@ const { issueStagingInvoice, recordStagingRefund, verifiedActor } = require("../
 const { readOperation, abandonOperation, findOperationForActor } = require("../services/pos/operationService");
 const { normalizeStaffIntent } = require("../services/pos/financialIntent");
 const { prepareStaffRequest, staffSnapshot } = require("../services/pos/staffBenefits");
+const { listSales, listRefunds, saleTimeline, recordReprint } = require("../services/pos/salesHistoryService");
 const PosInvoice = require("../models/PosInvoice");
 const PosRefund = require("../models/PosRefund");
 const { isBranchOperator } = require("../constants/dashboardRoles");
@@ -95,6 +96,25 @@ router.get("/sales", asyncHandler(async (req, res) => {
   const invoices = await PosInvoice.find({}).sort({ issuedAt: -1 }).limit(limit).lean();
   return res.json({ status: true, data: invoices });
 }));
+// D-101: the searchable sales log. "/sales" above stays the short recent list.
+router.get("/sales-history", asyncHandler(async (req, res) => {
+  try {
+    return res.json({ status: true, data: await listSales(req.query, req.dashboardUserRole) });
+  } catch (error) { return errorHandler(error, res); }
+}));
+router.get("/sales/:id/timeline", asyncHandler(async (req, res) => {
+  try {
+    return res.json({ status: true, data: await saleTimeline(req.params.id) });
+  } catch (error) { return errorHandler(error, res); }
+}));
+for (const [path, kind] of [["/sales/:id/reprints", "sale"], ["/refunds/:id/reprints", "refund"]]) {
+  router.post(path, asyncHandler(async (req, res) => {
+    try {
+      const actor = await verifiedActor(req);
+      return res.status(201).json({ status: true, data: await recordReprint(kind, req.params.id, actor) });
+    } catch (error) { return errorHandler(error, res); }
+  }));
+}
 router.get("/sales/:id", asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return errorResponse(res, 400, "POS_INVOICE_INVALID", "رقم الفاتورة غير صالح.");
@@ -120,6 +140,11 @@ router.post("/refunds", asyncHandler(async (req, res) => {
     const result = await recordStagingRefund(req, req.body, req.get("Idempotency-Key"));
     res.set("Idempotent-Replay", result.replayed ? "true" : "false");
     return res.status(result.replayed ? 200 : 201).json({ status: true, data: result.refund });
+  } catch (error) { return errorHandler(error, res); }
+}));
+router.get("/refunds", asyncHandler(async (req, res) => {
+  try {
+    return res.json({ status: true, data: await listRefunds(req.query) });
   } catch (error) { return errorHandler(error, res); }
 }));
 router.get("/refunds/:id", asyncHandler(async (req, res) => {

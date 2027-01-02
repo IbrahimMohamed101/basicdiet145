@@ -20,6 +20,13 @@ test("D-090 pos.refund is a separately revocable capability", () => {
   assert.equal(hasPosCapability("admin", "pos.refund", { POS_REFUND_ROLES: "" }), false);
   assert.equal(hasPosCapability("admin", "pos.sale", {}), false);
 });
+test("D-101 returning an earlier day's sale is a manager capability, configurable by the owner", () => {
+  const anyDay = (role, env = {}) => hasPosCapability(role, "pos.refund.any_day", env);
+  assert.deepEqual(["cashier", "restaurant", "kitchen", "admin", "superadmin"].map(role => anyDay(role)),
+    [false, false, false, true, true]);
+  assert.equal(anyDay("cashier", { POS_REFUND_ANY_DAY_ROLES: "cashier,admin" }), true);
+  assert.equal(anyDay("admin", { POS_REFUND_ANY_DAY_ROLES: "" }), false);
+});
 test("idempotency key is required and canonical stable hash ignores client totals", () => {
   assert.throws(() => validateIdempotencyKey(null), /Idempotency-Key/);
   assert.throws(() => validateIdempotencyKey("tiny"), /Idempotency-Key/);
